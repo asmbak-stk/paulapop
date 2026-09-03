@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PaulaPop — Amiga 500-synth og tracker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>PaulaPop</h1>
+      <p id="songtitle-wrap"><input id="songtitle" type="text" maxlength="20" title="Sangtittel (20 tegn — grensen i modulformatet)"></p>
+    </div>
+
+    <div id="transport">
+      <button id="btn-play" class="tbtn" title="Mellomrom">▶ Sang</button>
+      <button id="btn-playpat" class="tbtn" title="Enter">▶ Mønster</button>
+      <button id="btn-stop" class="tbtn">■ Stopp</button>
+      <span class="sep"></span>
+      <label>BPM <input id="bpm" type="number" min="32" max="255" value="125"></label>
+      <label title="Antall ticks per rad. 6 er standard i ProTracker.">Speed <input id="speed" type="number" min="1" max="31" value="6"></label>
+      <span id="pos" class="mono">00 / 00</span>
+    </div>
+
+    <div id="outopts">
+      <button id="btn-led" class="tbtn" title="Amigaens «LED»-filter: 2-polet lavpass på 3275 Hz">LED-filter</button>
+      <label title="100 % er slik maskinvaren faktisk panorerer: kanal 0 og 3 til venstre, 1 og 2 til høyre">
+        Stereo <input id="sep" type="range" min="0" max="100" value="75"><span id="sep-val" class="mono">75%</span>
+      </label>
+      <label>Volum <input id="master" type="range" min="0" max="100" value="75"></label>
+    </div>
+  </header>
+
+  <div id="orderbar">
+    <span class="label">Sangform</span>
+    <div id="orders"></div>
+    <button id="order-add" class="tbtn small" title="Legg til posisjon etter den valgte">+ posisjon</button>
+    <button id="order-del" class="tbtn small">− posisjon</button>
+    <span class="sep"></span>
+    <button id="pat-new" class="tbtn small" title="Nytt tomt mønster på den valgte posisjonen">+ mønster</button>
+    <button id="pat-clone" class="tbtn small" title="Lag en kopi å variere over">Dupliser</button>
+    <label class="label">Spiller <select id="order-pat"></select></label>
+    <label class="label">Seksjon <input id="order-label" type="text" maxlength="16" placeholder="Refreng"></label>
+  </div>
+
+  <main>
+    <section id="grid-wrap">
+      <div id="chanhead">
+        <span class="rownum">Rad</span>
+        <span class="ch" data-ch="0">Kanal 1 <em>venstre</em> <button class="mute tbtn small" data-ch="0">M</button><i class="vu" data-ch="0"></i></span>
+        <span class="ch" data-ch="1">Kanal 2 <em>høyre</em> <button class="mute tbtn small" data-ch="1">M</button><i class="vu" data-ch="1"></i></span>
+        <span class="ch" data-ch="2">Kanal 3 <em>høyre</em> <button class="mute tbtn small" data-ch="2">M</button><i class="vu" data-ch="2"></i></span>
+        <span class="ch" data-ch="3">Kanal 4 <em>venstre</em> <button class="mute tbtn small" data-ch="3">M</button><i class="vu" data-ch="3"></i></span>
+      </div>
+      <div id="grid" tabindex="0"></div>
+      <div id="gridfoot">
+        <label>Oktav <select id="octave"><option value="0">1</option><option value="1" selected>2</option><option value="2">3</option></select></label>
+        <label>Steg <input id="step" type="number" min="0" max="16" value="1" title="Hvor mange rader markøren flytter seg etter en note"></label>
+        <label><input id="scalelock" type="checkbox"> Skalalås</label>
+        <label><input id="editmode" type="checkbox" checked> Redigering</label>
+        <span class="hint">Tastatur: Z S X D C… og Q 2 W 3 E… spiller noter · piltaster flytter · Del sletter · mellomrom spiller</span>
+      </div>
+    </section>
+
+    <aside id="sidebar">
+      <nav id="tabs">
+        <button class="tab on" data-tab="inst">Instrument</button>
+        <button class="tab" data-tab="tools">Popverktøy</button>
+        <button class="tab" data-tab="file">Fil</button>
+        <button class="tab" data-tab="help">Hjelp</button>
+      </nav>
+
+      <div class="panel on" id="panel-inst">
+        <div id="instlist"></div>
+        <div id="insteditor"></div>
+      </div>
+
+      <div class="panel" id="panel-tools"></div>
+
+      <div class="panel" id="panel-file">
+        <h3>Eksport</h3>
+        <p>Lyd rendres gjennom nøyaktig samme Paula-kjerne som spiller av her.</p>
+        <button id="exp-wav" class="tbtn wide">Last ned WAV</button>
+        <button id="exp-mod" class="tbtn wide">Last ned .MOD (ProTracker)</button>
+        <p class="muted">.MOD-filen kan spilles i ProTracker på en ekte Amiga, i en emulator
+          eller i en hvilken som helst modulspiller.</p>
+        <div id="exp-warn"></div>
+        <h3>Sangfil</h3>
+        <button id="save-json" class="tbtn wide">Lagre sang (.json)</button>
+        <button id="load-json" class="tbtn wide">Åpne sang (.json)</button>
+        <input id="file-input" type="file" accept=".json,application/json" hidden>
+        <h3>Start på nytt</h3>
+        <button id="load-demo" class="tbtn wide">Last inn demolåten «Nattbuss»</button>
+        <button id="new-song" class="tbtn wide">Tom sang</button>
+        <p class="muted">Sangen lagres automatisk i nettleseren mens du jobber.</p>
+      </div>
+
+      <div class="panel" id="panel-help"></div>
+    </aside>
+  </main>
+
+  <div id="startup">
+    <div class="modal-box">
+      <h2>PaulaPop</h2>
+      <p>En synth og tracker som etterligner lyden fra Amiga 500-spill: fire kanaler,
+         8-bits samples spilt av uten interpolasjon, og de analoge filtrene fra maskinen.</p>
+      <p class="muted">Nettlesere krever et klikk før lyden kan starte.</p>
+      <button id="start-ok" class="tbtn on">Start lyden</button>
+    </div>
+  </div>
+
+  <script src="paula-dsp.js"></script>
+  <script src="instruments.js"></script>
+  <script src="data/presets.js"></script>
+  <script src="song.js"></script>
+  <script src="data/song-demo.js"></script>
+  <script src="mod-export.js"></script>
+  <script src="engine.js"></script>
+  <script src="app.js"></script>
+  <script src="ui-tracker.js"></script>
+  <script src="ui-instrument.js"></script>
+  <script src="ui-tools.js"></script>
+</body>
+</html>
