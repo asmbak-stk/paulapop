@@ -3,110 +3,140 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="PaulaPop: en Amiga 500-synth og tracker for popmusikk. Fire kanaler, 8-bits samples, eksport til WAV og ProTracker .MOD.">
+  <meta name="color-scheme" content="dark">
   <title>PaulaPop — Amiga 500-synth og tracker</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <a class="skip" href="#grid">Hopp til rutenettet</a>
+
   <header>
     <div class="brand">
       <h1>PaulaPop</h1>
-      <p id="songtitle-wrap"><input id="songtitle" type="text" maxlength="20" title="Sangtittel (20 tegn — grensen i modulformatet)"></p>
+      <p id="songtitle-wrap">
+        <label for="songtitle" class="vh">Sangtittel</label>
+        <input id="songtitle" type="text" maxlength="20" autocomplete="off" spellcheck="false"
+               placeholder="Sangtittel" title="Sangtittel — høyst 20 tegn, det er grensen i modulformatet">
+      </p>
     </div>
 
-    <div id="transport">
-      <button id="btn-play" class="tbtn" title="Mellomrom">▶ Sang</button>
-      <button id="btn-playpat" class="tbtn" title="Enter">▶ Mønster</button>
-      <button id="btn-stop" class="tbtn">■ Stopp</button>
-      <span class="sep"></span>
-      <label>BPM <input id="bpm" type="number" min="32" max="255" value="125"></label>
-      <label title="Antall ticks per rad. 6 er standard i ProTracker.">Speed <input id="speed" type="number" min="1" max="31" value="6"></label>
-      <span id="pos" class="mono">00 / 00</span>
+    <div id="transport" role="group" aria-label="Avspilling">
+      <button id="btn-play" class="tbtn primary" title="Spill sangen fra valgt posisjon (mellomrom)" aria-keyshortcuts="Space">▶ Sang</button>
+      <button id="btn-playpat" class="tbtn" title="Spill bare mønsteret du står i (Enter)" aria-keyshortcuts="Enter">▶ Mønster</button>
+      <button id="btn-stop" class="tbtn" title="Stopp (Escape)" aria-keyshortcuts="Escape">■ Stopp</button>
+      <span class="sep" aria-hidden="true"></span>
+      <label>BPM <input id="bpm" type="number" min="32" max="255" value="125" inputmode="numeric"></label>
+      <label title="Antall ticks per rad. 6 er standard i ProTracker.">Speed <input id="speed" type="number" min="1" max="31" value="6" inputmode="numeric"></label>
+      <output id="pos" class="mono" aria-label="Posisjon">00 / 00</output>
     </div>
 
-    <div id="outopts">
-      <button id="btn-led" class="tbtn" title="Amigaens «LED»-filter: 2-polet lavpass på 3275 Hz">LED-filter</button>
-      <label title="100 % er slik maskinvaren faktisk panorerer: kanal 0 og 3 til venstre, 1 og 2 til høyre">
-        Stereo <input id="sep" type="range" min="0" max="100" value="75"><span id="sep-val" class="mono">75%</span>
+    <div id="outopts" role="group" aria-label="Lyd ut">
+      <button id="btn-led" class="tbtn" aria-pressed="false" title="Amigaens «LED»-filter: 2-polet lavpass på 3275 Hz">LED-filter</button>
+      <label title="100 % er slik maskinvaren faktisk panorerer: kanal 1 og 4 helt til venstre, 2 og 3 helt til høyre">
+        Stereo <input id="sep" type="range" min="0" max="100" value="75"><output id="sep-val" class="mono" for="sep">75 %</output>
       </label>
-      <label>Volum <input id="master" type="range" min="0" max="100" value="75"></label>
+      <label>Volum <input id="master" type="range" min="0" max="100" value="75"><output id="master-val" class="mono" for="master">75 %</output></label>
     </div>
   </header>
 
-  <div id="orderbar">
-    <span class="label">Sangform</span>
-    <div id="orders"></div>
-    <button id="order-add" class="tbtn small" title="Legg til posisjon etter den valgte">+ posisjon</button>
-    <button id="order-del" class="tbtn small">− posisjon</button>
-    <span class="sep"></span>
+  <section id="orderbar" aria-labelledby="orderbar-h">
+    <h2 id="orderbar-h" class="label">Sangform</h2>
+    <div id="orders" role="listbox" aria-label="Posisjoner i sangen"></div>
+    <button id="order-add" class="tbtn small" title="Legg til en posisjon etter den valgte">+ posisjon</button>
+    <button id="order-del" class="tbtn small" title="Fjern den valgte posisjonen">− posisjon</button>
+    <span class="sep" aria-hidden="true"></span>
     <button id="pat-new" class="tbtn small" title="Nytt tomt mønster på den valgte posisjonen">+ mønster</button>
-    <button id="pat-clone" class="tbtn small" title="Lag en kopi å variere over">Dupliser</button>
-    <label class="label">Spiller <select id="order-pat"></select></label>
-    <label class="label">Seksjon <input id="order-label" type="text" maxlength="16" placeholder="Refreng"></label>
-  </div>
+    <button id="pat-clone" class="tbtn small" title="Lag en kopi av mønsteret å variere over">Dupliser</button>
+    <label class="label">Spiller <select id="order-pat" aria-label="Mønster på valgt posisjon"></select></label>
+    <label class="label">Seksjon <input id="order-label" type="text" maxlength="16" placeholder="Refreng" aria-label="Navn på seksjonen"></label>
+  </section>
 
   <main>
-    <section id="grid-wrap">
-      <div id="chanhead">
+    <section id="grid-wrap" aria-labelledby="grid-h">
+      <h2 id="grid-h" class="vh">Mønster</h2>
+      <div id="chanhead" aria-hidden="true">
         <span class="rownum">Rad</span>
-        <span class="ch" data-ch="0">Kanal 1 <em>venstre</em> <button class="mute tbtn small" data-ch="0">M</button><i class="vu" data-ch="0"></i></span>
-        <span class="ch" data-ch="1">Kanal 2 <em>høyre</em> <button class="mute tbtn small" data-ch="1">M</button><i class="vu" data-ch="1"></i></span>
-        <span class="ch" data-ch="2">Kanal 3 <em>høyre</em> <button class="mute tbtn small" data-ch="2">M</button><i class="vu" data-ch="2"></i></span>
-        <span class="ch" data-ch="3">Kanal 4 <em>venstre</em> <button class="mute tbtn small" data-ch="3">M</button><i class="vu" data-ch="3"></i></span>
+        <span class="ch" data-ch="0">Kanal 1 <em>venstre</em></span>
+        <span class="ch" data-ch="1">Kanal 2 <em>høyre</em></span>
+        <span class="ch" data-ch="2">Kanal 3 <em>høyre</em></span>
+        <span class="ch" data-ch="3">Kanal 4 <em>venstre</em></span>
       </div>
-      <div id="grid" tabindex="0"></div>
+      <div id="chanctl" role="group" aria-label="Kanaler">
+        <span class="rownum"></span>
+        <span class="ch"><button class="mute tbtn small" data-ch="0" aria-pressed="false" aria-label="Demp kanal 1">Demp</button><i class="vu" data-ch="0" aria-hidden="true"></i></span>
+        <span class="ch"><button class="mute tbtn small" data-ch="1" aria-pressed="false" aria-label="Demp kanal 2">Demp</button><i class="vu" data-ch="1" aria-hidden="true"></i></span>
+        <span class="ch"><button class="mute tbtn small" data-ch="2" aria-pressed="false" aria-label="Demp kanal 3">Demp</button><i class="vu" data-ch="2" aria-hidden="true"></i></span>
+        <span class="ch"><button class="mute tbtn small" data-ch="3" aria-pressed="false" aria-label="Demp kanal 4">Demp</button><i class="vu" data-ch="3" aria-hidden="true"></i></span>
+      </div>
+      <div id="grid" tabindex="0" role="grid" aria-label="Mønsterrutenett. Piltaster flytter markøren, bokstavtaster skriver noter." aria-describedby="grid-desc"></div>
+      <p id="grid-desc" class="vh">Hver celle viser note, instrumentnummer og effekt. Z S X D C og videre spiller noter i valgt oktav, Q 2 W 3 E oktaven over. Tall og A til F skriver i instrument- og effektkolonnen. Ctrl med pil venstre eller høyre bytter kanal. Delete sletter. Ctrl+Z angrer. Tab går videre til neste del av siden.</p>
+
       <div id="gridfoot">
         <label>Oktav <select id="octave"><option value="0">1</option><option value="1" selected>2</option><option value="2">3</option></select></label>
-        <label>Steg <input id="step" type="number" min="0" max="16" value="1" title="Hvor mange rader markøren flytter seg etter en note"></label>
+        <label>Steg <input id="step" type="number" min="0" max="16" value="1" inputmode="numeric" title="Hvor mange rader markøren flytter seg etter en note"></label>
         <label><input id="scalelock" type="checkbox"> Skalalås</label>
         <label><input id="editmode" type="checkbox" checked> Redigering</label>
-        <span class="hint">Tastatur: Z S X D C… og Q 2 W 3 E… spiller noter · piltaster flytter · Del sletter · mellomrom spiller</span>
+        <button id="btn-undo" class="tbtn small" title="Angre (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled>↶ Angre</button>
+        <button id="btn-redo" class="tbtn small" title="Gjør om (Ctrl+Y)" aria-keyshortcuts="Control+Y" disabled>↷ Gjør om</button>
+        <button id="btn-notepad" class="tbtn small" aria-pressed="false" aria-controls="notepad" title="Vis noter du kan klikke på — for mus og berøringsskjerm">Notetastatur</button>
+        <span class="hint">Tastatur: <kbd>Z</kbd> <kbd>S</kbd> <kbd>X</kbd> <kbd>D</kbd> <kbd>C</kbd>… spiller noter · piltaster flytter · <kbd>Del</kbd> sletter · <kbd>mellomrom</kbd> spiller</span>
       </div>
+      <div id="notepad" role="group" aria-label="Notetastatur" hidden></div>
     </section>
 
-    <aside id="sidebar">
-      <nav id="tabs">
-        <button class="tab on" data-tab="inst">Instrument</button>
-        <button class="tab" data-tab="tools">Popverktøy</button>
-        <button class="tab" data-tab="file">Fil</button>
-        <button class="tab" data-tab="help">Hjelp</button>
-      </nav>
+    <aside id="sidebar" aria-label="Verktøy">
+      <div id="tabs" role="tablist" aria-label="Sidepanel">
+        <button class="tab on" role="tab" id="tab-inst" aria-selected="true" aria-controls="panel-inst" data-tab="inst">Instrument</button>
+        <button class="tab" role="tab" id="tab-tools" aria-selected="false" aria-controls="panel-tools" data-tab="tools" tabindex="-1">Popverktøy</button>
+        <button class="tab" role="tab" id="tab-file" aria-selected="false" aria-controls="panel-file" data-tab="file" tabindex="-1">Fil</button>
+        <button class="tab" role="tab" id="tab-help" aria-selected="false" aria-controls="panel-help" data-tab="help" tabindex="-1">Hjelp</button>
+      </div>
 
-      <div class="panel on" id="panel-inst">
-        <div id="instlist"></div>
+      <div class="panel on" id="panel-inst" role="tabpanel" aria-labelledby="tab-inst" tabindex="0">
+        <div id="instlist" role="listbox" aria-label="Instrumenter"></div>
         <div id="insteditor"></div>
       </div>
 
-      <div class="panel" id="panel-tools"></div>
+      <div class="panel" id="panel-tools" role="tabpanel" aria-labelledby="tab-tools" tabindex="0" hidden></div>
 
-      <div class="panel" id="panel-file">
+      <div class="panel" id="panel-file" role="tabpanel" aria-labelledby="tab-file" tabindex="0" hidden>
         <h3>Eksport</h3>
-        <p>Lyd rendres gjennom nøyaktig samme Paula-kjerne som spiller av her.</p>
+        <p>Lyden rendres gjennom nøyaktig samme Paula-kjerne som spiller av her.</p>
         <button id="exp-wav" class="tbtn wide">Last ned WAV</button>
         <button id="exp-mod" class="tbtn wide">Last ned .MOD (ProTracker)</button>
         <p class="muted">.MOD-filen kan spilles i ProTracker på en ekte Amiga, i en emulator
           eller i en hvilken som helst modulspiller.</p>
         <div id="exp-warn"></div>
         <h3>Sangfil</h3>
-        <button id="save-json" class="tbtn wide">Lagre sang (.json)</button>
+        <button id="save-json" class="tbtn wide" title="Ctrl+S">Lagre sang (.json)</button>
         <button id="load-json" class="tbtn wide">Åpne sang (.json)</button>
-        <input id="file-input" type="file" accept=".json,application/json" hidden>
+        <input id="file-input" type="file" accept=".json,application/json" hidden aria-label="Velg sangfil">
         <h3>Start på nytt</h3>
         <button id="load-demo" class="tbtn wide">Last inn demolåten «Nattbuss»</button>
         <button id="new-song" class="tbtn wide">Tom sang</button>
         <p class="muted">Sangen lagres automatisk i nettleseren mens du jobber.</p>
       </div>
 
-      <div class="panel" id="panel-help"></div>
+      <div class="panel" id="panel-help" role="tabpanel" aria-labelledby="tab-help" tabindex="0" hidden></div>
     </aside>
   </main>
 
-  <div id="startup">
+  <div id="status" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <div id="startup" role="dialog" aria-modal="true" aria-labelledby="startup-h" aria-describedby="startup-p">
     <div class="modal-box">
-      <h2>PaulaPop</h2>
-      <p>En synth og tracker som etterligner lyden fra Amiga 500-spill: fire kanaler,
+      <h2 id="startup-h">PaulaPop</h2>
+      <p id="startup-p">En synth og tracker som etterligner lyden fra Amiga 500-spill: fire kanaler,
          8-bits samples spilt av uten interpolasjon, og de analoge filtrene fra maskinen.</p>
+      <ol class="steps">
+        <li>Trykk <b>mellomrom</b> for å høre demolåten «Nattbuss».</li>
+        <li>Klikk i rutenettet og skriv noter med <kbd>Z</kbd> <kbd>S</kbd> <kbd>X</kbd> <kbd>D</kbd> <kbd>C</kbd>…</li>
+        <li>La <b>Popverktøy</b> skrive akkorder, bass og trommer for deg.</li>
+      </ol>
       <p class="muted">Nettlesere krever et klikk før lyden kan starte.</p>
-      <button id="start-ok" class="tbtn on">Start lyden</button>
+      <button id="start-ok" class="tbtn primary big" autofocus>Start lyden</button>
+      <p id="start-err" class="warn" hidden></p>
     </div>
   </div>
 

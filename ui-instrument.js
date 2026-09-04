@@ -27,10 +27,12 @@
     var el = $("#instlist");
     el.innerHTML = App.song.instruments.map(function (spec, i) {
       var gen = INS.generators[spec.gen];
-      return '<div class="inst-row' + (i === App.selectedInst ? " sel" : "") + '" data-i="' + i + '">' +
+      var sel = i === App.selectedInst;
+      return '<button class="inst-row' + (sel ? " sel" : "") + '" role="option" aria-selected="' + sel +
+        '" tabindex="' + (sel ? 0 : -1) + '" data-i="' + i + '">' +
         '<span class="num">' + (i + 1 < 10 ? "0" : "") + (i + 1) + "</span>" +
         "<span>" + esc(spec.name) + "</span>" +
-        '<span class="gen">' + esc(gen ? gen.label : spec.gen) + "</span></div>";
+        '<span class="gen">' + esc(gen ? gen.label : spec.gen) + "</span></button>";
     }).join("");
   }
 
@@ -45,9 +47,9 @@
     var gen = INS.generators[spec.gen];
 
     var html = '<h3>Instrument ' + (i + 1) + "</h3>" +
-      '<div class="field-row"><label>Navn</label>' +
+      '<div class="field-row"><label for="i-name">Navn</label>' +
       '<input id="i-name" type="text" maxlength="22" value="' + esc(spec.name) + '"></div>' +
-      '<div class="field-row"><label>Generator</label><select id="i-gen">' +
+      '<div class="field-row"><label for="i-gen">Generator</label><select id="i-gen">' +
       Object.keys(INS.generators).map(function (k) {
         return '<option value="' + k + '"' + (k === spec.gen ? " selected" : "") + ">" +
           esc(INS.generators[k].label) + "</option>";
@@ -55,30 +57,31 @@
 
     if (gen && gen.hint) html += '<p class="muted">' + esc(gen.hint) + "</p>";
 
-    html += '<canvas id="wave" width="740" height="184"></canvas>' +
+    html += '<canvas id="wave" width="740" height="184" role="img" aria-label="Bølgeform for instrumentet"></canvas>' +
       '<div class="wave-meta"><span id="w-len"></span><span id="w-loop"></span></div>';
 
     html += "<h3>Klang</h3>";
     (gen ? gen.params : []).forEach(function (pd) {
       var v = spec.params[pd.key];
       if (v === undefined) v = pd.def;
-      html += '<div class="field-row"><label>' + esc(pd.label) + "</label>" +
-        '<input class="p-slider" type="range" data-key="' + pd.key + '" min="' + pd.min +
+      html += '<div class="field-row"><label for="p-' + pd.key + '">' + esc(pd.label) + "</label>" +
+        '<input class="p-slider" id="p-' + pd.key + '" type="range" data-key="' + pd.key + '" min="' + pd.min +
         '" max="' + pd.max + '" step="' + pd.step + '" value="' + v + '">' +
         '<span class="val" data-val="' + pd.key + '">' + fmt(v) + "</span></div>";
     });
 
     html += "<h3>Avspilling</h3>" +
-      '<div class="field-row"><label>Volum (0–64)</label>' +
+      '<div class="field-row"><label for="i-vol">Volum (0–64)</label>' +
       '<input id="i-vol" type="range" min="0" max="64" step="1" value="' + spec.volume + '">' +
       '<span class="val" id="i-vol-val">' + spec.volume + "</span></div>" +
-      '<div class="field-row"><label>Finetune (−8…7)</label>' +
+      '<div class="field-row"><label for="i-ft">Finetune (−8…7)</label>' +
       '<input id="i-ft" type="range" min="-8" max="7" step="1" value="' + spec.finetune + '">' +
       '<span class="val" id="i-ft-val">' + spec.finetune + "</span></div>" +
       '<p class="muted">Volum og finetune er Paulas egne: seks bits volum og en ' +
       'åttedels halvtone per finetune-steg.</p>' +
       '<button id="i-audition" class="tbtn wide">Spill C-2</button>' +
-      '<button id="i-add" class="tbtn wide">Legg til nytt instrument</button>';
+      '<button id="i-add" class="tbtn wide">Legg til nytt instrument</button>' +
+      '<button id="i-dup" class="tbtn wide">Dupliser dette instrumentet</button>';
 
     $("#insteditor").innerHTML = html;
     bindEditor();
@@ -131,17 +134,29 @@
     $("#i-audition").addEventListener("click", function () { App.jam(12, i); });
 
     $("#i-add").addEventListener("click", function () {
-      if (App.song.instruments.length >= 31) {
-        alert("Modulformatet har plass til 31 instrumenter.");
-        return;
-      }
-      App.song.instruments.push(INS.defaultSpec("pulse", "Nytt instrument"));
-      App.selectedInst = App.song.instruments.length - 1;
-      App.renderInstruments();
-      renderList();
-      renderEditor();
-      App.save();
+      addInstrument(INS.defaultSpec("pulse", "Nytt instrument"));
     });
+    $("#i-dup").addEventListener("click", function () {
+      addInstrument({ name: (spec.name + " 2").slice(0, 22), gen: spec.gen,
+        params: Object.assign({}, spec.params), volume: spec.volume, finetune: spec.finetune });
+    });
+  }
+
+  function addInstrument(newSpec) {
+    if (App.song.instruments.length >= 31) {
+      App.status("Modulformatet har plass til 31 instrumenter.", true);
+      return;
+    }
+    App.song.instruments.push(newSpec);
+    App.selectedInst = App.song.instruments.length - 1;
+    App.renderInstruments();
+    renderList();
+    renderEditor();
+    App.emit("instruments");
+    App.save();
+    App.status("Instrument " + App.song.instruments.length + " lagt til. Det er nå valgt for noteskriving.");
+    var nm = $("#i-name");
+    if (nm) { nm.focus(); nm.select(); }
   }
 
   // Sliderne kan sende mange hendelser i sekundet, og lange samples tar tid å
@@ -217,24 +232,53 @@
   // ---------------------------------------------------------------------
 
   document.addEventListener("DOMContentLoaded", function () {
-    $("#instlist").addEventListener("click", function (e) {
-      var row = e.target.closest(".inst-row");
-      if (!row) return;
-      App.selectedInst = +row.dataset.i;
+    function selectInst(i, focus) {
+      App.selectedInst = i;
       renderList();
       renderEditor();
       App.jam(12, App.selectedInst);
+      if (focus) { var b = $("#instlist .inst-row.sel"); if (b) b.focus(); }
+    }
+    $("#instlist").addEventListener("click", function (e) {
+      var row = e.target.closest(".inst-row");
+      if (row) selectInst(+row.dataset.i, false);
+    });
+    $("#instlist").addEventListener("keydown", function (e) {
+      var d = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+      if (e.key === "Home") d = -App.selectedInst;
+      if (e.key === "End") d = App.song.instruments.length - 1 - App.selectedInst;
+      if (!d) return;
+      e.preventDefault();
+      var n = App.song.instruments.length;
+      selectInst(Math.max(0, Math.min(n - 1, App.selectedInst + d)), true);
     });
 
-    document.querySelectorAll("#tabs .tab").forEach(function (t) {
-      t.addEventListener("click", function () {
-        document.querySelectorAll("#tabs .tab").forEach(function (x) { x.classList.remove("on"); });
-        document.querySelectorAll(".panel").forEach(function (x) { x.classList.remove("on"); });
-        t.classList.add("on");
-        $("#panel-" + t.dataset.tab).classList.add("on");
-        if (t.dataset.tab === "inst") drawWave();
+    var tabs = Array.prototype.slice.call(document.querySelectorAll("#tabs .tab"));
+    function showTab(t, focus) {
+      tabs.forEach(function (x) {
+        var on = x === t;
+        x.classList.toggle("on", on);
+        x.setAttribute("aria-selected", on ? "true" : "false");
+        x.tabIndex = on ? 0 : -1;
+        var panel = $("#panel-" + x.dataset.tab);
+        panel.classList.toggle("on", on);
+        panel.hidden = !on;
+      });
+      if (t.dataset.tab === "inst") drawWave();
+      if (focus) t.focus();
+    }
+    tabs.forEach(function (t, idx) {
+      t.addEventListener("click", function () { showTab(t, false); });
+      t.addEventListener("keydown", function (e) {
+        var d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+        if (e.key === "Home") d = -idx;
+        if (e.key === "End") d = tabs.length - 1 - idx;
+        if (!d) return;
+        e.preventDefault();
+        showTab(tabs[(idx + d + tabs.length) % tabs.length], true);
       });
     });
+    window.PaulaTabs = { show: function (name) { var t = $('#tabs .tab[data-tab="' + name + '"]'); if (t) showTab(t, true); } };
 
     App.on("song", function () { renderList(); renderEditor(); });
     App.on("instruments", renderList);

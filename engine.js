@@ -37,6 +37,32 @@
     "registerProcessor('paula-processor', PaulaProcessor);"
   ].join("\n");
 
+  // Kjøres i en Web Worker ved eksport. Samme kjerne, samme løkke som renderOffline.
+  var RENDER_WORKER = [
+    "self.onmessage = function (e) {",
+    "  try {",
+    "    var song = e.data.song, samples = e.data.samples, o = e.data.opts;",
+    "    var p = createPaula(o.sampleRate);",
+    "    samples.forEach(function (s, i) {",
+    "      if (s) p.setSample(i + 1, new Int8Array(s.data), s.loopStart, s.loopLen, s.volume, s.finetune);",
+    "    });",
+    "    p.setSong(song); p.setMaster(o.master); p.setSeparation(o.separation);",
+    "    p.setLed(o.led); p.setModel(o.model); p.play(0, 0, false);",
+    "    var block = 4096, bl = new Float32Array(block), br = new Float32Array(block);",
+    "    var chunksL = [], chunksR = [], total = 0, limit = Math.floor(o.sampleRate * o.maxSeconds), lastProg = 0;",
+    "    while (total < limit) {",
+    "      p.process(bl, br, block); chunksL.push(bl.slice(0)); chunksR.push(br.slice(0)); total += block;",
+    "      if (total - lastProg >= o.sampleRate) { lastProg = total; self.postMessage({ type: 'progress', seconds: total / o.sampleRate }); }",
+    "      if (p.isEnded()) break;",
+    "    }",
+    "    p.process(bl, br, block); chunksL.push(bl.slice(0)); chunksR.push(br.slice(0)); total += block;",
+    "    var left = new Float32Array(total), right = new Float32Array(total), off = 0;",
+    "    for (var i = 0; i < chunksL.length; i++) { left.set(chunksL[i], off); right.set(chunksR[i], off); off += chunksL[i].length; }",
+    "    self.postMessage({ type: 'done', left: left.buffer, right: right.buffer, sampleRate: o.sampleRate }, [left.buffer, right.buffer]);",
+    "  } catch (err) { self.postMessage({ type: 'error', message: String(err && err.message || err) }); }",
+    "};"
+  ].join("\n");
+
   var ctx = null;
   var node = null;
   var fallback = null;     // ScriptProcessor-variant om AudioWorklet mangler
@@ -147,6 +173,54 @@
         left.set(chunksL[i], off); right.set(chunksR[i], off); off += chunksL[i].length;
       }
       return { left: left, right: right, sampleRate: sr };
+    },
+
+    // Samme render, men i en Web Worker slik at siden ikke fryser mens lange
+    // sanger rendres. onProgress får sekunder rendret så langt. Faller tilbake
+    // til renderOffline om workere ikke kan startes (gamle nettlesere).
+    renderOfflineAsync: function (song, instruments, opts, onProgress) {
+      var self = this;
+      opts = opts || {};
+      return new Promise(function (resolve, reject) {
+        var src = window.PAULA_DSP_SRC + "\n" + RENDER_WORKER;
+        var worker = null, url = null;
+        try {
+          try { worker = new Worker("data:application/javascript," + encodeURIComponent(src)); }
+          catch (e1) {
+            url = URL.createObjectURL(new Blob([src], { type: "application/javascript" }));
+            worker = new Worker(url);
+          }
+        } catch (e2) {
+          try { resolve(self.renderOffline(song, instruments, opts)); } catch (e3) { reject(e3); }
+          return;
+        }
+        var done = function () { worker.terminate(); if (url) URL.revokeObjectURL(url); };
+        worker.onmessage = function (e) {
+          var m = e.data;
+          if (m.type === "progress") { if (onProgress) onProgress(m.seconds); return; }
+          if (m.type === "done") {
+            done();
+            resolve({ left: new Float32Array(m.left), right: new Float32Array(m.right), sampleRate: m.sampleRate });
+          } else if (m.type === "error") { done(); reject(new Error(m.message)); }
+        };
+        worker.onerror = function (e) {
+          done();
+          // Workeren nektet (typisk CSP): gjør det på hovedtråden i stedet.
+          try { resolve(self.renderOffline(song, instruments, opts)); } catch (e3) { reject(e3); }
+        };
+        var samples = instruments.map(function (inst) {
+          return inst && inst.data && inst.data.length ? {
+            data: new Int8Array(inst.data).buffer, loopStart: inst.loopStart, loopLen: inst.loopLen,
+            volume: inst.volume, finetune: inst.finetune
+          } : null;
+        });
+        worker.postMessage({ song: song, samples: samples, opts: {
+          sampleRate: opts.sampleRate || 44100, maxSeconds: opts.maxSeconds || 600,
+          master: opts.master === undefined ? 0.75 : opts.master,
+          separation: opts.separation === undefined ? 1 : opts.separation,
+          led: !!opts.led, model: opts.model || "a500"
+        } });
+      });
     },
 
     // 16-bits stereo-WAV.

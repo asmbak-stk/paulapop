@@ -2,7 +2,8 @@
 //
 // Verktøyene skriver noter og effekter rett inn i mønsteret. Ingenting av det
 // er «magi» som lever utenfor sangen: alt kan etterpå redigeres for hånd, og
-// alt havner uendret i en eksportert modul.
+// alt havner uendret i en eksportert modul. Hvert verktøy tar et øyeblikksbilde
+// først, så Ctrl+Z tar det tilbake.
 
 (function () {
   "use strict";
@@ -13,6 +14,7 @@
 
   // Tracker-notasjon: B, ikke H — det er det rutenettet og .MOD-formatet bruker.
   var NOTE_LABELS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  var CH_LABELS = ["1 (venstre)", "2 (høyre)", "3 (høyre)", "4 (venstre)"];
 
   function esc(s) {
     return String(s).replace(/[&<>"]/g, function (c) {
@@ -25,6 +27,20 @@
       return '<option value="' + i + '"' + (i === selected ? " selected" : "") + ">" +
         (i + 1) + " · " + esc(spec.name) + "</option>";
     }).join("");
+  }
+
+  function chOptions(id, selected) {
+    return '<select id="' + id + '">' + CH_LABELS.map(function (l, i) {
+      return '<option value="' + i + '"' + (i === selected ? " selected" : "") + ">" + l + "</option>";
+    }).join("") + "</select>";
+  }
+
+  function row(id, label, control) {
+    return '<div class="field-row"><label for="' + id + '">' + label + "</label>" + control + "</div>";
+  }
+
+  function group(title, body, open) {
+    return "<details" + (open ? " open" : "") + "><summary>" + title + '</summary><div class="body">' + body + "</div></details>";
   }
 
   // Finner fornuftige trommer i instrumentlisten, slik at trommeverktøyet
@@ -52,72 +68,64 @@
 
   function renderTools() {
     var song = App.song;
-    var html = "";
+    var html = '<p class="muted">Verktøyene skriver inn i mønsteret du står i. Alt kan redigeres for hånd etterpå, og <kbd>Ctrl</kbd>+<kbd>Z</kbd> angrer.</p>';
 
-    html += "<h3>Toneart</h3>" +
-      '<div class="field-row"><label>Grunntone</label><select id="t-key">' +
-      NOTE_LABELS.map(function (n, i) {
-        return '<option value="' + i + '"' + (i === song.key ? " selected" : "") + ">" + n + "</option>";
-      }).join("") + "</select></div>" +
-      '<div class="field-row"><label>Skala</label><select id="t-scale">' +
-      Object.keys(S.SCALES).map(function (k) {
-        return '<option value="' + k + '"' + (k === song.scale ? " selected" : "") + ">" +
-          esc(S.SCALES[k].label) + "</option>";
-      }).join("") + "</select></div>" +
-      '<p class="muted">Tonearten styrer akkordverktøyene og skalalåsen i rutenettet.</p>';
-
-    html += "<h3>Akkordrekke</h3>" +
-      '<div class="field-row"><label>Velg</label><select id="t-prog">' +
-      S.PROGRESSIONS.map(function (p, i) {
-        return '<option value="' + i + '">' + esc(p.name) + "</option>";
-      }).join("") + "</select></div>" +
-      '<div id="t-chords" class="muted"></div>' +
+    html += group("Toneart og akkordrekke",
+      row("t-key", "Grunntone", '<select id="t-key">' +
+        NOTE_LABELS.map(function (n, i) {
+          return '<option value="' + i + '"' + (i === song.key ? " selected" : "") + ">" + n + "</option>";
+        }).join("") + "</select>") +
+      row("t-scale", "Skala", '<select id="t-scale">' +
+        Object.keys(S.SCALES).map(function (k) {
+          return '<option value="' + k + '"' + (k === song.scale ? " selected" : "") + ">" +
+            esc(S.SCALES[k].label) + "</option>";
+        }).join("") + "</select>") +
+      row("t-prog", "Akkordrekke", '<select id="t-prog">' +
+        S.PROGRESSIONS.map(function (p, i) {
+          return '<option value="' + i + '">' + esc(p.name) + "</option>";
+        }).join("") + "</select>") +
+      '<p id="t-chords" class="muted" aria-live="polite"></p>' +
       '<p class="muted">Tallene er skalatrinn. Hvilke akkorder de blir, avhenger av ' +
-      'tonearten — trinn 6 er moll i dur, men dur i moll.</p>' +
-      '<div class="field-row"><label>Takter per akkord</label>' +
-      '<input id="t-bars" type="number" min="0.5" max="4" step="0.5" value="1"></div>';
+      'tonearten — trinn 6 er moll i dur, men dur i moll. Tonearten styrer også skalalåsen i rutenettet.</p>' +
+      row("t-bars", "Takter per akkord", '<input id="t-bars" type="number" min="0.5" max="4" step="0.5" value="1">'),
+      true);
 
-    html += "<h3>Skriv inn</h3>" +
-      '<div class="field-row"><label>Kanal</label><select id="t-ch">' +
-      "<option value=\"0\">1 (venstre)</option><option value=\"1\">2 (høyre)</option>" +
-      "<option value=\"2\">3 (høyre)</option><option value=\"3\">4 (venstre)</option>" +
-      "</select></div>" +
-      '<div class="field-row"><label>Instrument</label><select id="t-inst">' + instOptions(App.selectedInst) + "</select></div>" +
-      '<div class="field-row"><label>Oktav</label><select id="t-oct">' +
-      "<option value=\"0\">1 (bass)</option><option value=\"1\" selected>2</option><option value=\"2\">3 (melodi)</option>" +
-      "</select></div>" +
-      '<div class="field-row"><label>Tetthet (rader)</label>' +
-      '<input id="t-every" type="number" min="1" max="16" value="4"></div>' +
+    html += group("Akkorder og bass",
+      row("t-ch", "Kanal", chOptions("t-ch", 1)) +
+      row("t-inst", "Instrument", '<select id="t-inst">' + instOptions(App.selectedInst) + "</select>") +
+      row("t-oct", "Oktav", '<select id="t-oct"><option value="0">1 (bass)</option><option value="1" selected>2</option><option value="2">3 (melodi)</option></select>') +
+      row("t-every", "Tetthet (rader)", '<input id="t-every" type="number" min="1" max="16" value="4">') +
       '<button id="t-stabs" class="tbtn wide">Skriv akkordstøt (0xy-arpeggio)</button>' +
       '<button id="t-arp" class="tbtn wide">Skriv brutt akkord</button>' +
-      '<div class="field-row"><label>Bass-stil</label><select id="t-bassstyle">' +
-      '<option value="atter">Åttedeler</option><option value="hel">Helnoter</option>' +
-      '<option value="oktav">Oktavsprang</option><option value="gaaende">Gående bass</option>' +
-      "</select></div>" +
-      '<button id="t-bass" class="tbtn wide">Skriv bass</button>';
+      row("t-bassstyle", "Bass-stil", '<select id="t-bassstyle">' +
+        '<option value="atter">Åttedeler</option><option value="hel">Helnoter</option>' +
+        '<option value="oktav">Oktavsprang</option><option value="gaaende">Gående bass</option></select>') +
+      '<button id="t-bass" class="tbtn wide">Skriv bass</button>',
+      true);
 
-    html += "<h3>Trommer</h3>" +
-      '<div class="field-row"><label>Mønster</label><select id="t-drum">' +
-      S.DRUM_STYLES.map(function (d, i) {
-        return '<option value="' + i + '">' + esc(d.name) + "</option>";
-      }).join("") + "</select></div>" +
-      '<div class="field-row"><label>Kanal</label><select id="t-drumch">' +
-      "<option value=\"0\" selected>1 (venstre)</option><option value=\"1\">2 (høyre)</option>" +
-      "<option value=\"2\">3 (høyre)</option><option value=\"3\">4 (venstre)</option>" +
-      "</select></div>" +
+    html += group("Trommer",
+      row("t-drum", "Mønster", '<select id="t-drum">' +
+        S.DRUM_STYLES.map(function (d, i) {
+          return '<option value="' + i + '">' + esc(d.name) + "</option>";
+        }).join("") + "</select>") +
+      row("t-drumch", "Kanal", chOptions("t-drumch", 0)) +
       '<button id="t-drums" class="tbtn wide">Skriv trommer</button>' +
       '<p class="muted">Alle trommene deler én kanal. Hi-hat viker der basstromme ' +
-      'eller skarptromme allerede ligger — samme avveining som på maskinen.</p>';
+      'eller skarptromme allerede ligger — samme avveining som på maskinen.</p>',
+      true);
 
-    html += "<h3>Finpuss</h3>" +
-      '<div class="field-row"><label>Groove (ticks)</label>' +
+    html += group("Finpuss på valgt kanal",
+      '<p class="muted">Gjelder kanalen valgt under «Akkorder og bass».</p>' +
+      '<div class="field-row"><label for="t-groove">Groove (ticks)</label>' +
       '<input id="t-groove" type="range" min="0" max="4" step="1" value="2">' +
-      '<span class="val" id="t-groove-val">2</span></div>' +
-      '<button id="t-groove-go" class="tbtn wide">Legg groove på valgt kanal</button>' +
-      '<div class="field-row"><label>Transponer</label>' +
-      '<input id="t-trans" type="number" min="-24" max="24" value="12"></div>' +
-      '<button id="t-trans-go" class="tbtn wide">Transponer valgt kanal</button>' +
-      '<button id="t-clear" class="tbtn wide">Tøm valgt kanal</button>';
+      '<output class="val" id="t-groove-val" for="t-groove">2</output></div>' +
+      '<button id="t-groove-go" class="tbtn wide">Legg groove på kanalen</button>' +
+      row("t-trans", "Transponer (halvtoner)", '<input id="t-trans" type="number" min="-24" max="24" value="12">') +
+      '<button id="t-trans-go" class="tbtn wide">Transponer kanalen</button>' +
+      '<button id="t-copy" class="tbtn wide">Kopier kanalen</button>' +
+      '<button id="t-paste" class="tbtn wide" disabled>Lim inn på kanalen</button>' +
+      '<button id="t-clear" class="tbtn wide">Tøm kanalen</button>',
+      false);
 
     $("#panel-tools").innerHTML = html;
     bindTools();
@@ -152,10 +160,15 @@
     return o;
   }
 
-  function after() {
+  function after(msg) {
     App.changed();
     App.emit("rebuild");
+    if (msg) App.status(msg);
   }
+
+  function chName(i) { return "kanal " + (i + 1); }
+
+  var clipboard = null;   // kopiert kanal: Int16Array med [note, inst, fx, param] per rad
 
   function bindTools() {
     $("#t-key").addEventListener("change", function () {
@@ -167,40 +180,78 @@
     $("#t-prog").addEventListener("change", showChords);
 
     $("#t-stabs").addEventListener("click", function () {
-      S.writeChordStabs(App.pattern(), +$("#t-ch").value, opts());
-      after();
+      var ch = +$("#t-ch").value;
+      App.snapshot("akkordstøt");
+      S.writeChordStabs(App.pattern(), ch, opts());
+      after("Skrev akkordstøt på " + chName(ch) + ".");
     });
     $("#t-arp").addEventListener("click", function () {
-      S.writeArpeggio(App.pattern(), +$("#t-ch").value, opts({ direction: "oppned", every: Math.max(1, +$("#t-every").value || 2) }));
-      after();
+      var ch = +$("#t-ch").value;
+      App.snapshot("brutt akkord");
+      S.writeArpeggio(App.pattern(), ch, opts({ direction: "oppned", every: Math.max(1, +$("#t-every").value || 2) }));
+      after("Skrev brutt akkord på " + chName(ch) + ".");
     });
     $("#t-bass").addEventListener("click", function () {
-      S.writeBass(App.pattern(), +$("#t-ch").value, opts({ style: $("#t-bassstyle").value }));
-      after();
+      var ch = +$("#t-ch").value;
+      App.snapshot("bass");
+      S.writeBass(App.pattern(), ch, opts({ style: $("#t-bassstyle").value }));
+      after("Skrev bass på " + chName(ch) + ".");
     });
     $("#t-drums").addEventListener("click", function () {
-      var style = S.DRUM_STYLES[+$("#t-drum").value].name;
-      var r = S.writeDrums(App.pattern(), +$("#t-drumch").value, {
-        style: style, rowsPerBar: App.song.rowsPerBar || 16, instruments: findDrums()
-      });
-      after();
-      if (r.skipped) {
-        console.log(r.skipped + " hi-hat-slag måtte vike for basstromme/skarptromme.");
+      var ch = +$("#t-drumch").value;
+      var drums = findDrums();
+      if (!drums.k && !drums.s && !drums.h) {
+        App.status("Fant ingen trommeinstrumenter (basstromme, skarptromme, hi-hat) i sangen.", true);
+        return;
       }
+      var style = S.DRUM_STYLES[+$("#t-drum").value].name;
+      App.snapshot("trommer");
+      var r = S.writeDrums(App.pattern(), ch, {
+        style: style, rowsPerBar: App.song.rowsPerBar || 16, instruments: drums
+      });
+      after("Skrev trommer («" + style + "») på " + chName(ch) + "." +
+        (r.skipped ? " " + r.skipped + " hi-hat-slag måtte vike for basstromme eller skarptromme." : ""));
     });
 
     $("#t-groove").addEventListener("input", function () { $("#t-groove-val").textContent = this.value; });
     $("#t-groove-go").addEventListener("click", function () {
-      S.applyGroove(App.pattern(), +$("#t-ch").value, +$("#t-groove").value);
-      after();
+      var ch = +$("#t-ch").value;
+      App.snapshot("groove");
+      S.applyGroove(App.pattern(), ch, +$("#t-groove").value);
+      after("La groove på " + chName(ch) + ".");
     });
     $("#t-trans-go").addEventListener("click", function () {
-      S.transposeChannel(App.pattern(), +$("#t-ch").value, +$("#t-trans").value);
-      after();
+      var ch = +$("#t-ch").value, n = +$("#t-trans").value;
+      if (!n) return;
+      App.snapshot("transponering");
+      S.transposeChannel(App.pattern(), ch, n);
+      after("Transponerte " + chName(ch) + " " + (n > 0 ? "+" : "") + n + " halvtoner.");
+    });
+    $("#t-copy").addEventListener("click", function () {
+      var ch = +$("#t-ch").value, pat = App.pattern();
+      clipboard = new Int16Array(pat.rows * S.FIELDS);
+      for (var r = 0; r < pat.rows; r++) {
+        var c = S.getCell(pat, r, ch);
+        clipboard.set([c.note, c.inst, c.fx, c.param], r * S.FIELDS);
+      }
+      $("#t-paste").disabled = false;
+      App.status("Kopierte " + chName(ch) + ". Velg en annen kanal og lim inn.");
+    });
+    $("#t-paste").addEventListener("click", function () {
+      if (!clipboard) return;
+      var ch = +$("#t-ch").value, pat = App.pattern();
+      App.snapshot("innliming");
+      for (var r = 0; r < pat.rows && r * S.FIELDS < clipboard.length; r++) {
+        var o = r * S.FIELDS;
+        S.setCell(pat, r, ch, { note: clipboard[o], inst: clipboard[o + 1], fx: clipboard[o + 2], param: clipboard[o + 3] });
+      }
+      after("Limte inn på " + chName(ch) + ".");
     });
     $("#t-clear").addEventListener("click", function () {
-      S.clearChannel(App.pattern(), +$("#t-ch").value);
-      after();
+      var ch = +$("#t-ch").value;
+      App.snapshot("tømming av " + chName(ch));
+      S.clearChannel(App.pattern(), ch);
+      after("Tømte " + chName(ch) + ". Angre med Ctrl+Z.");
     });
   }
 
@@ -210,6 +261,16 @@
 
   function renderHelp() {
     $("#panel-help").innerHTML = [
+      "<h3>Kom i gang</h3>",
+      "<ol>",
+      "<li><b>Mellomrom</b> spiller sangen, <b>Enter</b> spiller mønsteret du står i, <b>Escape</b> stopper.</li>",
+      "<li>Velg et instrument i <b>Instrument</b>-fanen, klikk i rutenettet og skriv noter",
+      "med tastaturet — eller slå på <b>Notetastatur</b> under rutenettet.</li>",
+      "<li>La <b>Popverktøy</b> skrive akkorder, bass og trommer. Rediger for hånd etterpå.</li>",
+      "<li>Bygg sangen av seksjoner i <b>Sangform</b> øverst: hver posisjon peker på et mønster.</li>",
+      "<li><b>Fil → Last ned .MOD</b> når du er fornøyd. Sangen lagres automatisk i nettleseren underveis.</li>",
+      "</ol>",
+
       "<h3>Fire kanaler — og hvordan man får plass</h3>",
       "<p>Paula har fire stemmer. Skal du ha bass, trommer, akkorder og melodi, er",
       "det én kanal på hver. Triksene Amiga-musikerne brukte:</p>",
@@ -231,19 +292,22 @@
       "maskinen faktisk låter.</p>",
 
       "<h3>Tastatur</h3>",
-      "<table class=\"ref\">",
-      "<tr><td>Z S X D C…</td><td>Noter i valgt oktav</td></tr>",
+      "<table class=\"ref\"><thead><tr><th scope=\"col\">Tast</th><th scope=\"col\">Gjør</th></tr></thead><tbody>",
+      "<tr><td>Z S X D C…</td><td>Noter i valgt oktav (Z er C, S er C#, X er D …)</td></tr>",
       "<tr><td>Q 2 W 3 E…</td><td>Noter én oktav opp</td></tr>",
-      "<tr><td>Piltaster</td><td>Flytt markøren · Tab bytter kanal</td></tr>",
+      "<tr><td>Piltaster</td><td>Flytt markøren · Ctrl+← / → bytter kanal</td></tr>",
       "<tr><td>0–9 A–F</td><td>Skriver i instrument- og effektkolonnen</td></tr>",
       "<tr><td>Delete</td><td>Slett i markørens kolonne</td></tr>",
       "<tr><td>=</td><td>Sett inn C00 (stopp tonen)</td></tr>",
+      "<tr><td>Ctrl+Z / Y</td><td>Angre / gjør om</td></tr>",
+      "<tr><td>Ctrl+S</td><td>Lagre sangen som .json</td></tr>",
       "<tr><td>Mellomrom</td><td>Spill / stopp sangen</td></tr>",
       "<tr><td>Enter</td><td>Spill mønsteret</td></tr>",
-      "</table>",
+      "<tr><td>Escape</td><td>Stopp, og tilbake til rutenettet</td></tr>",
+      "</tbody></table>",
 
       "<h3>Effekter</h3>",
-      "<table class=\"ref\">",
+      "<table class=\"ref\"><thead><tr><th scope=\"col\">Effekt</th><th scope=\"col\">Gjør</th></tr></thead><tbody>",
       "<tr><td>0xy</td><td>Arpeggio — grunntone, +x, +y halvtoner</td></tr>",
       "<tr><td>1xx / 2xx</td><td>Glid tonehøyden opp / ned</td></tr>",
       "<tr><td>3xx</td><td>Glid til noten (portamento)</td></tr>",
@@ -258,7 +322,7 @@
       "<tr><td>ECx</td><td>Kutt noten etter x ticks</td></tr>",
       "<tr><td>EDx</td><td>Forsink noten x ticks (groove)</td></tr>",
       "<tr><td>Fxx</td><td>Under 32: speed. Over: BPM</td></tr>",
-      "</table>",
+      "</tbody></table>",
 
       "<h3>Grensene</h3>",
       "<ul>",
@@ -280,7 +344,7 @@
 
   function renderOpts() {
     return {
-      led: $("#btn-led").classList.contains("on"),
+      led: $("#btn-led").getAttribute("aria-pressed") === "true",
       separation: (+$("#sep").value) / 100,
       master: (+$("#master").value) / 100
     };
@@ -289,32 +353,41 @@
   function bindFile() {
     $("#exp-wav").addEventListener("click", function () {
       var btn = this;
+      if (btn.disabled) return;
       btn.textContent = "Rendrer …";
       btn.disabled = true;
-      // La knappen få tegne seg før vi blokkerer tråden med renderingen.
-      setTimeout(function () {
-        try {
-          var o = renderOpts();
-          var rendered = window.PaulaEngine.renderOffline(S.toEngineSong(App.song), App.instruments, o);
+      btn.setAttribute("aria-busy", "true");
+      App.status("Rendrer WAV …");
+      window.PaulaEngine.renderOfflineAsync(S.toEngineSong(App.song), App.instruments, renderOpts(),
+        function (sec) { btn.textContent = "Rendrer … " + Math.round(sec) + " s"; })
+        .then(function (rendered) {
           App.download(window.PaulaEngine.wavBlob(rendered), App.slug() + ".wav");
-        } catch (e) {
-          alert("Kunne ikke rendre: " + e.message);
-        }
-        btn.textContent = "Last ned WAV";
-        btn.disabled = false;
-      }, 30);
+          App.status("WAV lastet ned: " + (rendered.left.length / rendered.sampleRate).toFixed(1) + " sekunder.");
+        })
+        .catch(function (e) { App.status("Kunne ikke rendre: " + e.message, true); })
+        .then(function () {
+          btn.textContent = "Last ned WAV";
+          btn.disabled = false;
+          btn.removeAttribute("aria-busy");
+        });
     });
 
     $("#exp-mod").addEventListener("click", function () {
-      var r = window.PaulaMod.blob(App.song, App.instruments);
+      var r;
+      try { r = window.PaulaMod.blob(App.song, App.instruments); }
+      catch (e) { App.status("Kunne ikke skrive modulen: " + e.message, true); return; }
       App.download(r.blob, App.slug() + ".mod");
       $("#exp-warn").innerHTML = r.warnings.length
-        ? r.warnings.map(function (w) { return '<div class="warn">' + esc(w) + "</div>"; }).join("")
+        ? r.warnings.map(function (w) { return '<div class="warn" role="alert">' + esc(w) + "</div>"; }).join("")
         : '<p class="muted">Modulen ble skrevet uten avvik.</p>';
+      App.status(r.warnings.length
+        ? ".MOD lastet ned, med " + r.warnings.length + " merknad" + (r.warnings.length > 1 ? "er" : "") + " under."
+        : ".MOD lastet ned uten avvik.");
     });
 
     $("#save-json").addEventListener("click", function () {
       App.download(new Blob([S.serialize(App.song)], { type: "application/json" }), App.slug() + ".json");
+      App.status("Sangen ble lagret som " + App.slug() + ".json.");
     });
     $("#load-json").addEventListener("click", function () { $("#file-input").click(); });
     $("#file-input").addEventListener("change", function () {
@@ -322,19 +395,24 @@
       if (!f) return;
       var reader = new FileReader();
       reader.onload = function () {
-        try { App.setSong(S.deserialize(reader.result)); }
-        catch (e) { alert("Kunne ikke lese filen: " + e.message); }
+        try {
+          App.setSong(S.deserialize(reader.result));
+          App.status("Åpnet «" + App.song.title + "».");
+        } catch (e) { App.status("Kunne ikke lese filen: " + e.message, true); }
       };
       reader.readAsText(f);
       this.value = "";
     });
 
     $("#load-demo").addEventListener("click", function () {
+      if (!confirm("Laste inn demolåten? Sangen du har nå erstattes. Lagre den først med «Lagre sang» om du vil beholde den.")) return;
       App.setSong(window.PAULA_DEMO());
+      App.status("Demolåten «Nattbuss» er lastet inn.");
     });
     $("#new-song").addEventListener("click", function () {
-      if (!confirm("Starte på en tom sang? Det du har nå forsvinner.")) return;
+      if (!confirm("Starte på en tom sang? Sangen du har nå erstattes. Lagre den først med «Lagre sang» om du vil beholde den.")) return;
       App.setSong(S.newSong());
+      App.status("Tom sang. Instrumentpaletten er med.");
     });
   }
 

@@ -51,7 +51,7 @@ data-URL. Samme streng kjøres også på hovedtråden (offline-render) og i Node
 | Fil | Rolle |
 |---|---|
 | `paula-dsp.js` | Mikser, filterkjede og ProTracker-avspiller (kildestreng) |
-| `engine.js` | AudioWorklet, meldinger, offline-render, WAV |
+| `engine.js` | AudioWorklet, meldinger, offline-render (synkront og i Web Worker), WAV |
 | `instruments.js` | De prosedyrale generatorene |
 | `song.js` | Datamodell for mønstre og sangform + popverktøyene |
 | `mod-export.js` | `.MOD`-skriver |
@@ -65,12 +65,29 @@ data-URL. Samme streng kjøres også på hovedtråden (offline-render) og i Node
 Ny instrumenttype = én ny generator i `instruments.js`. Nytt popverktøy = én ny
 funksjon i `song.js` som skriver i mønsteret, pluss en knapp i `ui-tools.js`.
 
+## Tilgjengelighet og brukervennlighet
+
+- Rutenettet er ett fokuserbart element med `role="grid"` og
+  `aria-activedescendant`; hver celle har `aria-label` med note, instrument og
+  effekt. Sangform og instrumentliste er `<button role="option">` i en listbox
+  med piltaster. Fanene følger WAI-ARIA tabs (piltaster, `aria-selected`).
+- All tilbakemelding går gjennom `App.status(msg, isError)` — en `role="status"`-
+  linje nederst. Bruk den i stedet for `alert`/`console.log`.
+- Kontrast: fylte flater med hvit tekst bruker `--accent-bg`, ikke `--accent`.
+  `--muted` og `--dim` er valgt for ≥ 4,5:1 / ≥ 3:1. Fokus er `--focus` (gul).
+- Tab forlater alltid rutenettet (ingen tastaturfelle); kanalbytte er Ctrl+←/→.
+  Klikkmål er minst 24 px (avmerkingsbokser sitter i label med min-height 24 px). Brukerinnstillinger (LED, stereo, volum, oktav, steg,
+  notetastatur) lagres i `localStorage` under `paulapop-prefs`.
+- Nettlesertest: se `test/README-browser.md` (Playwright-røyktest, ingen npm-avhengighet i repoet).
+
 ## Ting som bevisst ikke er gjort
 
 - **Ingen `.MOD`-import.** Eksporten er verifisert mot formatet byte for byte,
   men modulen er aldri spilt av i en tredjeparts spiller — det fantes ingen
   tilgjengelig der prosjektet ble laget. Har du en Amiga eller en emulator:
   prøv en eksportert fil, det er den egentlige prøven.
-- **Ingen angrefunksjon og ingen klipp/lim av blokker** i rutenettet. Det er
-  det mest merkbare som mangler for lengre komponering.
+- **Ingen klipp/lim av vilkårlige blokker** i rutenettet — bare hele kanaler
+  (Popverktøy → Finpuss). Angre/gjør om finnes (Ctrl+Z/Y): `App.snapshot()`
+  kopierer hele mønsteret før hver endring, så alt som skriver i et mønster
+  **må** kalle `App.snapshot(label)` først.
 - **Ingen sample-import.** Alle lyder er prosedyrale.

@@ -24,6 +24,9 @@ oscillatorsynth.
   toneart og skalalås. Verktøyene skriver inn i rutenettet, så alt kan
   redigeres for hånd etterpå
 - **Sangform** med navngitte seksjoner (intro, vers, refreng, bro)
+- **Angre/gjør om** (Ctrl+Z / Ctrl+Y), kopier og lim inn hele kanaler
+- **Tilgjengelig**: alt kan gjøres med tastatur, skjermleser får note, instrument og
+  effekt lest opp per celle, og et notetastatur på skjermen dekker mus og berøring
 - **Eksport** til WAV, til `.MOD` som kan spilles i ProTracker eller en
   emulator, og til JSON
 
