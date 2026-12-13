@@ -290,20 +290,36 @@
       ],
       build: function (p) {
         var n = msToSamples(p.ms);
-        var buf = new Float32Array(n);
-        var f0 = 1 / BYTES_PER_CYCLE;
-        for (var i = 0; i < n; i++) {
-          var env = Math.exp(-p.mdecay * i / n);
-          var m = Math.sin(2 * Math.PI * f0 * p.ratio * i) * p.index * env;
-          buf[i] = Math.sin(2 * Math.PI * f0 * i + m);
-        }
-        envelope(buf, 2, p.decay);
         if (p.loop >= 0.5) {
-          // Loop de siste hele syklene, slik at tonen kan holdes.
-          var ls = evenLen(n - BYTES_PER_CYCLE * 8);
-          return { buf: buf, loopStart: ls, loopLen: n - ls };
+          // Sørg for at total lengde og looplengde er eksakte multipler av BYTES_PER_CYCLE,
+          // slik at loopen gjentar uten fasehopp eller klikk.
+          var loopLen = BYTES_PER_CYCLE * 8;
+          n = Math.max(loopLen * 2, Math.round(n / BYTES_PER_CYCLE) * BYTES_PER_CYCLE);
+          if (n > MAX_LEN) n = Math.floor(MAX_LEN / BYTES_PER_CYCLE) * BYTES_PER_CYCLE;
+          var ls = n - loopLen;
+          var buf = new Float32Array(n);
+          var f0 = 1 / BYTES_PER_CYCLE;
+          var sustainEnv = Math.exp(-p.decay * ls / n);
+          var sustainMod = Math.exp(-p.mdecay * ls / n);
+          for (var i = 0; i < n; i++) {
+            var inLoop = i >= ls;
+            var mEnv = inLoop ? sustainMod : Math.exp(-p.mdecay * i / n);
+            var aEnv = inLoop ? sustainEnv : Math.exp(-p.decay * i / n);
+            var att = i < 16 ? i / 16 : 1;
+            var m = Math.sin(2 * Math.PI * f0 * p.ratio * i) * p.index * mEnv;
+            buf[i] = Math.sin(2 * Math.PI * f0 * i + m) * aEnv * att;
+          }
+          return { buf: buf, loopStart: ls, loopLen: loopLen };
         }
-        return { buf: buf, loopStart: 0, loopLen: 0 };
+        var buf2 = new Float32Array(n);
+        var f02 = 1 / BYTES_PER_CYCLE;
+        for (var j = 0; j < n; j++) {
+          var env = Math.exp(-p.mdecay * j / n);
+          var m2 = Math.sin(2 * Math.PI * f02 * p.ratio * j) * p.index * env;
+          buf2[j] = Math.sin(2 * Math.PI * f02 * j + m2);
+        }
+        envelope(buf2, 2, p.decay);
+        return { buf: buf2, loopStart: 0, loopLen: 0 };
       }
     },
 
@@ -339,9 +355,12 @@
         }
         lowpass(loop, p.bright, true);
 
+        // Fasejuster anslaget slik at siste byte i anslaget møter første byte i
+        // loopen helt sømløst uten klikk.
+        var phaseOff = (loopLen - (attack % loopLen)) % loopLen;
         for (var j = 0; j < attack; j++) {
           var t = j / attack;
-          buf[j] = loop[j % loopLen] * t * t;
+          buf[j] = loop[(j + phaseOff) % loopLen] * t * t;
         }
         for (var k = 0; k < loopLen; k++) buf[attack + k] = loop[k];
         return { buf: buf, loopStart: attack, loopLen: loopLen };

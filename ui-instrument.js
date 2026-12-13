@@ -1,4 +1,4 @@
-// ui-instrument.js — instrumentlisten og editoren.
+// ui-instrument.js — instrumentlisten, synth-editoren og bølgeform-oscilloskopet.
 //
 // Editoren viser bølgen slik den faktisk ligger i minnet: 8 bit, med
 // trappetrinn når samplet er kort nok til at de er synlige. Det er den samme
@@ -12,11 +12,17 @@
   var $ = function (s) { return document.querySelector(s); };
 
   var rebuildTimer = null;
+  var arpTimers = [];
 
   function esc(s) {
     return String(s).replace(/[&<>"]/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
     });
+  }
+
+  function clearArpTimers() {
+    arpTimers.forEach(function (t) { clearTimeout(t); });
+    arpTimers = [];
   }
 
   // ---------------------------------------------------------------------
@@ -25,6 +31,8 @@
 
   function renderList() {
     var el = $("#instlist");
+    var cnt = $("#inst-count");
+    if (cnt) cnt.textContent = App.song.instruments.length + " / 31";
     el.innerHTML = App.song.instruments.map(function (spec, i) {
       var gen = INS.generators[spec.gen];
       var sel = i === App.selectedInst;
@@ -41,24 +49,42 @@
   // ---------------------------------------------------------------------
 
   function renderEditor() {
+    clearTimeout(rebuildTimer);
     var i = App.selectedInst;
     var spec = App.song.instruments[i];
     if (!spec) { $("#insteditor").innerHTML = ""; return; }
     var gen = INS.generators[spec.gen];
+    var presets = window.PAULA_PRESETS || [];
 
-    var html = '<h3>Instrument ' + (i + 1) + "</h3>" +
+    var html =
+      '<div class="panel-head-row">' +
+        "<h3>Instrument " + (i + 1 < 10 ? "0" : "") + (i + 1) + "</h3>" +
+        window.PaulaHelp.btn("instrument", "instrument-synthen") +
+      "</div>" +
       '<div class="field-row"><label for="i-name">Navn</label>' +
       '<input id="i-name" type="text" maxlength="22" value="' + esc(spec.name) + '"></div>' +
       '<div class="field-row"><label for="i-gen">Generator</label><select id="i-gen">' +
       Object.keys(INS.generators).map(function (k) {
         return '<option value="' + k + '"' + (k === spec.gen ? " selected" : "") + ">" +
           esc(INS.generators[k].label) + "</option>";
+      }).join("") + "</select></div>" +
+      '<div class="field-row"><label for="i-preset">Last preset</label><select id="i-preset">' +
+      '<option value="">Velg ferdig Amiga-lyd …</option>' +
+      presets.map(function (p, pi) {
+        return '<option value="' + pi + '">' + esc(p.name) + " (" + esc(INS.generators[p.gen].label) + ")</option>";
       }).join("") + "</select></div>";
 
     if (gen && gen.hint) html += '<p class="muted">' + esc(gen.hint) + "</p>";
 
-    html += '<canvas id="wave" width="740" height="184" role="img" aria-label="Bølgeform for instrumentet"></canvas>' +
-      '<div class="wave-meta"><span id="w-len"></span><span id="w-loop"></span></div>';
+    html +=
+      '<canvas id="wave" width="740" height="192" role="img" aria-label="Bølgeform for instrumentet"></canvas>' +
+      '<div class="wave-meta"><span id="w-len"></span><span id="w-loop"></span></div>' +
+      '<div class="audition-bar" role="group" aria-label="Prøvelytt instrumentet">' +
+        '<button type="button" id="i-aud-1" class="tbtn small" title="Spill C-1 (lav)">▶ C-1</button>' +
+        '<button type="button" id="i-audition" class="tbtn small primary" title="Spill C-2 (standard)">▶ C-2</button>' +
+        '<button type="button" id="i-aud-3" class="tbtn small" title="Spill C-3 (høy)">▶ C-3</button>' +
+        '<button type="button" id="i-aud-arp" class="tbtn small" title="Spill en kort akkordfigur">▶ Akkord</button>' +
+      "</div>";
 
     html += "<h3>Klang</h3>";
     (gen ? gen.params : []).forEach(function (pd) {
@@ -70,18 +96,22 @@
         '<span class="val" data-val="' + pd.key + '">' + fmt(v) + "</span></div>";
     });
 
-    html += "<h3>Avspilling</h3>" +
+    html +=
+      '<div class="panel-head-row">' +
+        "<h3>Avspilling</h3>" +
+        window.PaulaHelp.btn("instplay", "volum og finetune") +
+      "</div>" +
       '<div class="field-row"><label for="i-vol">Volum (0–64)</label>' +
       '<input id="i-vol" type="range" min="0" max="64" step="1" value="' + spec.volume + '">' +
       '<span class="val" id="i-vol-val">' + spec.volume + "</span></div>" +
       '<div class="field-row"><label for="i-ft">Finetune (−8…7)</label>' +
       '<input id="i-ft" type="range" min="-8" max="7" step="1" value="' + spec.finetune + '">' +
       '<span class="val" id="i-ft-val">' + spec.finetune + "</span></div>" +
-      '<p class="muted">Volum og finetune er Paulas egne: seks bits volum og en ' +
-      'åttedels halvtone per finetune-steg.</p>' +
-      '<button id="i-audition" class="tbtn wide">Spill C-2</button>' +
-      '<button id="i-add" class="tbtn wide">Legg til nytt instrument</button>' +
-      '<button id="i-dup" class="tbtn wide">Dupliser dette instrumentet</button>';
+      '<div class="btn-trio">' +
+        '<button type="button" id="i-add" class="tbtn small">+ Nytt</button>' +
+        '<button type="button" id="i-dup" class="tbtn small">Dupliser</button>' +
+        '<button type="button" id="i-del" class="tbtn small danger"' + (App.song.instruments.length <= 1 ? " disabled" : "") + '>Slett</button>' +
+      "</div>";
 
     $("#insteditor").innerHTML = html;
     bindEditor();
@@ -99,15 +129,36 @@
     $("#i-name").addEventListener("input", function () {
       spec.name = this.value;
       renderList();
+      App.emit("inst", i);
       App.save();
     });
 
     $("#i-gen").addEventListener("change", function () {
+      clearTimeout(rebuildTimer);
       spec.gen = this.value;
       spec.params = INS.defaultParams(spec.gen);
       App.rebuildInstrument(i);
       renderList();
       renderEditor();
+      App.jam(12, i, { durationMs: 420 });
+    });
+
+    $("#i-preset").addEventListener("change", function () {
+      if (this.value === "") return;
+      var p = (window.PAULA_PRESETS || [])[+this.value];
+      if (!p) return;
+      clearTimeout(rebuildTimer);
+      spec.name = p.name;
+      spec.gen = p.gen;
+      spec.params = Object.assign({}, p.params);
+      spec.volume = p.volume;
+      spec.finetune = p.finetune;
+      App.rebuildInstrument(i);
+      renderList();
+      renderEditor();
+      App.emit("instruments");
+      App.jam(12, i, { durationMs: 450 });
+      App.status("Lastet preset «" + p.name + "» på plass " + (i + 1) + ".");
     });
 
     document.querySelectorAll(".p-slider").forEach(function (sl) {
@@ -131,7 +182,18 @@
       scheduleRebuild(i);
     });
 
-    $("#i-audition").addEventListener("click", function () { App.jam(12, i); });
+    $("#i-aud-1").addEventListener("click", function () { clearArpTimers(); App.jam(0, i, { durationMs: 500 }); });
+    $("#i-audition").addEventListener("click", function () { clearArpTimers(); App.jam(12, i, { durationMs: 500 }); });
+    $("#i-aud-3").addEventListener("click", function () { clearArpTimers(); App.jam(24, i, { durationMs: 500 }); });
+    $("#i-aud-arp").addEventListener("click", function () {
+      clearArpTimers();
+      var notes = [12, 16, 19, 24];
+      notes.forEach(function (n, idx) {
+        arpTimers.push(setTimeout(function () {
+          App.jam(n, i, { durationMs: idx === notes.length - 1 ? 450 : 160 });
+        }, idx * 115));
+      });
+    });
 
     $("#i-add").addEventListener("click", function () {
       addInstrument(INS.defaultSpec("pulse", "Nytt instrument"));
@@ -139,6 +201,18 @@
     $("#i-dup").addEventListener("click", function () {
       addInstrument({ name: (spec.name + " 2").slice(0, 22), gen: spec.gen,
         params: Object.assign({}, spec.params), volume: spec.volume, finetune: spec.finetune });
+    });
+    $("#i-del").addEventListener("click", function () {
+      if (App.song.instruments.length <= 1) return;
+      var removed = spec.name;
+      App.song.instruments.splice(i, 1);
+      App.selectedInst = Math.min(i, App.song.instruments.length - 1);
+      App.renderInstruments();
+      renderList();
+      renderEditor();
+      App.emit("instruments");
+      App.save();
+      App.status("Fjernet instrumentet «" + removed + "».");
     });
   }
 
@@ -159,14 +233,13 @@
     if (nm) { nm.focus(); nm.select(); }
   }
 
-  // Sliderne kan sende mange hendelser i sekundet, og lange samples tar tid å
-  // bygge. Vi venter til brukeren tar en liten pause.
   function scheduleRebuild(i) {
     clearTimeout(rebuildTimer);
     rebuildTimer = setTimeout(function () {
+      if (i >= App.song.instruments.length) return;
       App.rebuildInstrument(i);
-      drawWave();
-    }, 60);
+      if (i === App.selectedInst) drawWave();
+    }, 55);
   }
 
   // ---------------------------------------------------------------------
@@ -184,17 +257,37 @@
 
     ctx.clearRect(0, 0, w, h);
 
-    // loop-området
+    // Svakt oscilloskop-rutenett
+    ctx.strokeStyle = "rgba(99, 168, 245, 0.08)";
+    ctx.lineWidth = 1;
+    for (var gx = 1; gx < 8; gx++) {
+      var xPos = Math.round((w / 8) * gx) + 0.5;
+      ctx.beginPath(); ctx.moveTo(xPos, 0); ctx.lineTo(xPos, h); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.moveTo(0, h * 0.25); ctx.lineTo(w, h * 0.25); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, h * 0.75); ctx.lineTo(w, h * 0.75); ctx.stroke();
+
+    // Loop-området
     if (inst.loopLen > 1) {
-      ctx.fillStyle = "rgba(74,144,217,.16)";
-      ctx.fillRect(inst.loopStart / n * w, 0, inst.loopLen / n * w, h);
+      var lx = inst.loopStart / n * w;
+      var lw = inst.loopLen / n * w;
+      ctx.fillStyle = "rgba(99, 168, 245, 0.16)";
+      ctx.fillRect(lx, 0, lw, h);
+      ctx.strokeStyle = "rgba(99, 168, 245, 0.65)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(lx + 1, 0); ctx.lineTo(lx + 1, h);
+      ctx.moveTo(lx + lw - 1, 0); ctx.lineTo(lx + lw - 1, h);
+      ctx.stroke();
     }
 
-    ctx.strokeStyle = "rgba(255,255,255,.12)";
+    // Nullinje
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+    ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke();
 
-    ctx.strokeStyle = "#f08a24";
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = "#ff9f43";
+    ctx.lineWidth = 2;
     ctx.beginPath();
 
     if (n <= w / 2) {
@@ -202,13 +295,13 @@
       // nøyaktig det Paula spiller av — ingen interpolasjon mellom punktene.
       var step = w / n;
       for (var i = 0; i < n; i++) {
-        var y = mid - (data[i] / 128) * (mid - 4);
+        var y = mid - (data[i] / 128) * (mid - 8);
         var x0 = i * step, x1 = x0 + step;
         if (i === 0) ctx.moveTo(x0, y); else ctx.lineTo(x0, y);
         ctx.lineTo(x1, y);
       }
     } else {
-      // Lange samples: min/max per pikselkolonne.
+      ctx.lineWidth = 1.25;
       for (var x = 0; x < w; x++) {
         var from = Math.floor(x / w * n), to = Math.max(from + 1, Math.floor((x + 1) / w * n));
         var mn = 127, mx = -128;
@@ -216,8 +309,8 @@
           if (data[j] < mn) mn = data[j];
           if (data[j] > mx) mx = data[j];
         }
-        ctx.moveTo(x + 0.5, mid - (mx / 128) * (mid - 4));
-        ctx.lineTo(x + 0.5, mid - (mn / 128) * (mid - 4));
+        ctx.moveTo(x + 0.5, mid - (mx / 128) * (mid - 6));
+        ctx.lineTo(x + 0.5, mid - (mn / 128) * (mid - 6));
       }
     }
     ctx.stroke();
@@ -233,10 +326,12 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     function selectInst(i, focus) {
+      clearArpTimers();
       App.selectedInst = i;
       renderList();
       renderEditor();
-      App.jam(12, App.selectedInst);
+      App.emit("instruments");
+      App.jam(12, App.selectedInst, { durationMs: 420 });
       if (focus) { var b = $("#instlist .inst-row.sel"); if (b) b.focus(); }
     }
     $("#instlist").addEventListener("click", function (e) {

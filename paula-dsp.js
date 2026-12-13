@@ -23,17 +23,51 @@
 // Paula-klokken (PAL). Kanalens samplerate = PAL_CLOCK / period.
 var PAL_CLOCK = 3546895;
 
-// ProTracker-periodetabellen, finetune 0, C-1 .. B-3 (36 noter).
-var PERIODS = [
-  856, 808, 762, 720, 678, 640, 604, 570, 538, 508, 480, 453,
-  428, 404, 381, 360, 339, 320, 302, 285, 269, 254, 240, 226,
-  214, 202, 190, 180, 170, 160, 151, 143, 135, 127, 120, 113
+// ProTracker 2.3D periodetabell: alle 16 finetune-rader (0..7, -8..-1), C-1 .. B-3.
+// Rad 0 er standardtabellen (finetune 0), som også eksporteres til .MOD-skriveren.
+var FT_PERIODS = [
+  // Finetune 0
+  [856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120,113],
+  // Finetune +1
+  [850,802,757,715,674,637,601,567,535,505,477,450,425,401,379,357,337,318,300,284,268,253,239,225,213,201,189,179,169,159,150,142,134,126,119,113],
+  // Finetune +2
+  [844,796,752,709,670,632,597,563,532,502,474,447,422,398,376,355,335,316,298,282,266,251,237,224,211,199,188,177,167,158,149,141,133,125,118,112],
+  // Finetune +3
+  [838,791,746,704,665,628,592,559,528,498,470,444,419,395,373,352,332,314,296,280,264,249,235,222,209,198,187,176,166,157,148,140,132,125,118,111],
+  // Finetune +4
+  [832,785,741,699,660,623,588,555,524,495,467,441,416,392,370,350,330,312,294,278,262,247,233,220,208,196,185,175,165,156,147,139,131,124,117,110],
+  // Finetune +5
+  [826,779,736,694,655,619,584,551,520,491,463,437,413,390,368,347,328,309,292,276,260,245,232,219,206,195,184,174,164,155,146,138,130,123,116,109],
+  // Finetune +6
+  [820,774,730,689,651,614,580,547,516,487,460,434,410,387,365,345,325,307,290,274,258,244,230,217,205,193,183,172,163,154,145,137,129,122,115,109],
+  // Finetune +7
+  [814,768,725,684,646,610,575,543,513,484,457,431,407,384,363,342,323,305,288,272,256,242,228,216,204,192,181,171,161,152,144,136,128,121,114,108],
+  // Finetune -8
+  [907,856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120],
+  // Finetune -7
+  [900,850,802,757,715,675,636,601,567,535,505,477,450,425,401,379,357,337,318,300,284,268,253,238,225,212,200,189,179,169,159,150,142,134,126,119],
+  // Finetune -6
+  [894,844,796,752,709,670,632,597,563,532,502,474,447,422,398,376,355,335,316,298,282,266,251,237,223,211,199,188,177,167,158,149,141,133,125,118],
+  // Finetune -5
+  [887,838,791,746,704,665,628,592,559,528,498,470,444,419,395,373,352,332,314,296,280,264,249,235,222,209,198,187,176,166,157,148,140,132,125,118],
+  // Finetune -4
+  [881,832,785,741,699,660,623,588,555,524,494,467,441,416,392,370,350,330,312,294,278,262,247,233,220,208,196,185,175,165,156,147,139,131,123,117],
+  // Finetune -3
+  [875,826,779,736,694,655,619,584,551,520,491,463,437,413,390,368,347,328,309,292,276,260,245,232,219,206,195,184,174,164,155,146,138,130,123,116],
+  // Finetune -2
+  [868,820,774,730,689,651,614,580,547,516,487,460,434,410,387,365,345,325,307,290,274,258,244,230,217,205,193,183,172,163,154,145,137,129,122,115],
+  // Finetune -1
+  [862,814,768,725,684,646,610,575,543,513,484,457,431,407,384,363,342,323,305,288,272,256,242,228,216,203,192,181,171,161,152,144,136,128,121,114]
 ];
 
+var PERIODS = FT_PERIODS[0];
+
 // Paula klarer ikke kortere periode enn ca. 124 uten å gå over maks DMA-rate,
-// men ProTracker tillater 113. Vi følger ProTracker.
+// men ProTracker tillater 113 (og ned til 108 med finetune +7).
 var MIN_PERIOD = 113;
 var MAX_PERIOD = 856;
+var ABS_MIN_PERIOD = 108;
+var ABS_MAX_PERIOD = 907;
 
 // ProTrackers vibrato-/tremolotabell: første halvperiode av en sinus, 32 steg.
 var PT_SINE = [
@@ -42,31 +76,37 @@ var PT_SINE = [
   180, 161, 141, 120, 97, 74, 49, 24
 ];
 
-// Analogfiltrene på A500-utgangen.
-var FIXED_LP_A500 = 4420;   // fast RC-lavpass, R=360 ohm / C=0.1 uF
+// Analogfiltrene på Amiga-utgangen.
+var FIXED_LP_A500 = 4420;   // fast RC-lavpass på A500, R=360 ohm / C=0.1 uF
 var FIXED_LP_A1200 = 28867; // A1200 har praktisk talt ingen fast demping
-var LED_LP = 3275;          // "LED"-filteret: 2-polet Butterworth
-var DC_HP = 5;              // DC-sperre
+var LED_LP = 3275;          // "LED"-filteret: 2-polet Butterworth Sallen-Key
+var DC_HP = 5;              // analog utgangskondensator / DC-sperre
 
 // Periode for note (0..35) med finetune (-8..7).
-// Tabellen over gjelder finetune 0; øvrige finetuner utledes som en åttedels
-// halvtone per steg. Det er en tilnærming til ProTrackers egen 16-raders tabell,
-// men avviker med under en periodeenhet i praksis.
+// Bruker ProTrackers ekte 16-raders tabell for -8..7, og faller tilbake til
+// 1/8 halvtone per steg for verdier utenfor tabellen.
 function periodForNote(note, finetune) {
   if (note < 0) note = 0;
   if (note > 35) note = 35;
-  var p = PERIODS[note];
-  if (finetune) p = Math.round(p * Math.pow(2, -finetune / 96));
-  if (p < MIN_PERIOD) p = MIN_PERIOD;
-  if (p > MAX_PERIOD) p = MAX_PERIOD;
+  var ft = finetune || 0;
+  var p;
+  if (ft >= -8 && ft <= 7) {
+    p = FT_PERIODS[ft < 0 ? ft + 16 : ft][note];
+  } else {
+    p = Math.round(PERIODS[note] * Math.pow(2, -ft / 96));
+    if (p < MIN_PERIOD) p = MIN_PERIOD;
+    if (p > MAX_PERIOD) p = MAX_PERIOD;
+  }
   return p;
 }
 
 // Nærmeste note til en gitt periode — brukes av glissando (E3x).
-function noteForPeriod(period) {
+function noteForPeriod(period, finetune) {
+  var ft = finetune || 0;
+  var row = (ft >= -8 && ft <= 7) ? FT_PERIODS[ft < 0 ? ft + 16 : ft] : PERIODS;
   var best = 0, bestD = 1e9;
   for (var i = 0; i < 36; i++) {
-    var d = Math.abs(PERIODS[i] - period);
+    var d = Math.abs(row[i] - period);
     if (d < bestD) { bestD = d; best = i; }
   }
   return best;
@@ -97,18 +137,35 @@ function makeBiquadLP(fc, sampleRate) {
   };
 }
 
+// Myk analog op-amp-metning kun helt opp mot klippegrensen (> 0.92).
+// Under 0.92 er signalet 100 % lineært.
+function softLimit(x) {
+  if (x > 0.92) return 0.92 + 0.08 * Math.tanh((x - 0.92) / 0.08);
+  if (x < -0.92) return -0.92 - 0.08 * Math.tanh((-x - 0.92) / 0.08);
+  return x;
+}
+
 // ---------------------------------------------------------------------------
 // Paula
 // ---------------------------------------------------------------------------
 
 function createPaula(sampleRate) {
+  // 2x intern oversampling for Paulas ZOH-trappetrinn og analoge filtre:
+  // bevarer all autentisk Paula-aliasing (speilfrekvenser fra lav kanalrate),
+  // samtidig som stygg digital foldback-jitter fra verts-Nyquist dempes og
+  // RC-/Butterworth-filtrene treffer den analoge kurven langt mer nøyaktig.
+  var OS = 2;
+  var osRate = sampleRate * OS;
+  var fadeLen = Math.max(32, Math.round(osRate * 0.006)); // 6 ms myk avrunding ved jamStop
+
   var chans = [];
   for (var i = 0; i < 4; i++) {
     chans.push({
       data: null, len: 0, loopStart: 0, loopLen: 0,
       pos: 0, inc: 0, playing: false, looped: false,
-      period: 428, volume: 0, finetune: 0, instIdx: 0, note: 0,
+      period: 428, volume: 0, treOffset: 0, finetune: 0, instIdx: 0, note: 0,
       muted: false, vu: 0,
+      jamRemain: -1, jamFade: -1,
       // effektminne
       fx: 0, param: 0,
       portaTarget: 0, portaSpeed: 0,
@@ -134,9 +191,16 @@ function createPaula(sampleRate) {
   var master = 0.75;   // 1.0 er teoretisk maks for fire kanaler; 0,75 gir hoderom
   var separation = 1.0;
   var ledOn = false;
-  var fixedLP = makeOnePole(FIXED_LP_A500, sampleRate);
-  var ledA = makeBiquadLP(LED_LP, sampleRate);
+  var model = "a500";
+  var fixedLP = makeOnePole(FIXED_LP_A500, osRate);
+  var ledA = makeBiquadLP(LED_LP, osRate);
   var dc = { a: Math.exp(-2 * Math.PI * DC_HP / sampleRate), xL: 0, yL: 0, xR: 0, yR: 0 };
+
+  // Liten ringbuffer for sanntids-oscilloskop i grensesnittet.
+  var SCOPE_LEN = 64;
+  var scopeBuf = new Float32Array(SCOPE_LEN);
+  var scopePos = 0;
+  var scopeSkip = 0;
 
   function recalcTick() {
     // Standard MOD-timing: ett tick = 2.5 / BPM sekunder.
@@ -152,29 +216,33 @@ function createPaula(sampleRate) {
     };
   }
 
-  function applyInstrument(ch, idx) {
+  function applyInstrument(ch, idx, onlyMeta) {
     var s = samples[idx];
     if (!s) return;
     ch.instIdx = idx;
-    ch.data = s.data;
-    ch.len = s.len;
-    ch.loopStart = s.loopStart;
-    ch.loopLen = s.loopLen;
     ch.volume = s.volume;
     ch.finetune = s.finetune;
+    if (!onlyMeta) {
+      ch.data = s.data;
+      ch.len = s.len;
+      ch.loopStart = s.loopStart;
+      ch.loopLen = s.loopLen;
+    }
   }
 
   function startSample(ch, offset) {
     ch.pos = offset || 0;
     if (ch.pos >= ch.len) ch.pos = ch.len > 0 ? ch.len - 1 : 0;
     ch.looped = false;
+    ch.jamRemain = -1;
+    ch.jamFade = -1;
     ch.playing = ch.data !== null && ch.len > 0;
   }
 
   function updateInc(ch, period) {
-    if (period < MIN_PERIOD) period = MIN_PERIOD;
-    if (period > MAX_PERIOD) period = MAX_PERIOD;
-    ch.inc = (PAL_CLOCK / period) / sampleRate;
+    if (period < ABS_MIN_PERIOD) period = ABS_MIN_PERIOD;
+    if (period > ABS_MAX_PERIOD) period = ABS_MAX_PERIOD;
+    ch.inc = (PAL_CLOCK / period) / osRate;
   }
 
   // ------------------------------------------------------------------
@@ -193,7 +261,26 @@ function createPaula(sampleRate) {
   }
 
   function triggerCell(ch, note, inst, fx, param) {
-    if (inst > 0) applyInstrument(ch, inst);
+    // E5x (finetune) og 9xx (sample-offset) må gjelde før noten starter på tick 0.
+    if (fx === 14 && ((param >> 4) & 15) === 5) {
+      var y = param & 15;
+      ch.finetune = y > 7 ? y - 16 : y;
+    }
+    if (fx === 9 && param) {
+      ch.offsetMem = param * 256;
+    }
+
+    if (inst > 0) {
+      // I ekte ProTracker: instrumentnummer uten note tilbakestiller bare volumet
+      // uten å bytte sample-peker midt i en lyd (som ellers kan gi ut-av-grensene-feil).
+      var hasNewNote = note >= 0 && fx !== 3 && fx !== 5;
+      applyInstrument(ch, inst, !hasNewNote);
+      // Hvis E5x også står i samme celle, overstyrer den instrumentets finetune.
+      if (fx === 14 && ((param >> 4) & 15) === 5) {
+        var y2 = param & 15;
+        ch.finetune = y2 > 7 ? y2 - 16 : y2;
+      }
+    }
     if (note >= 0) {
       var per = periodForNote(note, ch.finetune);
       if (fx === 3 || fx === 5) {
@@ -213,6 +300,7 @@ function createPaula(sampleRate) {
 
   function tick0Effect(ch, fx, param) {
     var x = (param >> 4) & 15, y = param & 15;
+    if (fx !== 7) ch.treOffset = 0;
     switch (fx) {
       case 0: ch.arpBase = ch.period; break;
       case 1: if (param) ch.portaMem = param; break;
@@ -241,8 +329,8 @@ function createPaula(sampleRate) {
       case 14:
         switch (x) {
           case 0: ledOn = (y & 1) === 0; break;             // E0x: LED-filter
-          case 1: ch.period -= y; ch.portaTarget = ch.period; break;
-          case 2: ch.period += y; ch.portaTarget = ch.period; break;
+          case 1: ch.period -= y; if (ch.period < MIN_PERIOD) ch.period = MIN_PERIOD; ch.portaTarget = ch.period; break;
+          case 2: ch.period += y; if (ch.period > MAX_PERIOD) ch.period = MAX_PERIOD; ch.portaTarget = ch.period; break;
           case 3: ch.glissando = y !== 0; break;
           case 4: ch.vibWave = y & 3; ch.vibNoRetrig = (y & 4) !== 0; break;
           case 5:
@@ -257,6 +345,7 @@ function createPaula(sampleRate) {
           case 9: ch.retrig = y; break;
           case 10: ch.volume += y; if (ch.volume > 64) ch.volume = 64; break;
           case 11: ch.volume -= y; if (ch.volume < 0) ch.volume = 0; break;
+          case 12: if (y === 0) ch.volume = 0; break;       // EC0: notekutt på tick 0
           case 14: st.patDelay = y; break;
         }
         break;
@@ -293,6 +382,7 @@ function createPaula(sampleRate) {
   function tickEffect(ch, fx, param, tick) {
     var x = (param >> 4) & 15, y = param & 15;
     var per = ch.period;
+    if (fx !== 7) ch.treOffset = 0;
     switch (fx) {
       case 0:
         if (param) {
@@ -303,7 +393,7 @@ function createPaula(sampleRate) {
         break;
       case 1: ch.period -= ch.portaMem; if (ch.period < MIN_PERIOD) ch.period = MIN_PERIOD; per = ch.period; break;
       case 2: ch.period += ch.portaMem; if (ch.period > MAX_PERIOD) ch.period = MAX_PERIOD; per = ch.period; break;
-      case 3: tonePorta(ch); per = ch.glissando ? PERIODS[noteForPeriod(ch.period)] : ch.period; break;
+      case 3: tonePorta(ch); per = ch.glissando ? periodForNote(noteForPeriod(ch.period, ch.finetune), ch.finetune) : ch.period; break;
       case 4:
         ch.vibPos += ch.vibSpeed;
         per = ch.period + (waveValue(ch.vibPos, ch.vibWave) * ch.vibDepth / 128);
@@ -316,6 +406,7 @@ function createPaula(sampleRate) {
         break;
       case 7:
         ch.trePos += ch.treSpeed;
+        ch.treOffset = (waveValue(ch.trePos, ch.treWave) * ch.treDepth) / 64;
         break;
       case 10: volSlide(ch, ch.volSlideMem); break;
       case 14:
@@ -427,62 +518,89 @@ function createPaula(sampleRate) {
         st.tickAcc -= 1;
       }
 
-      var l = 0, r = 0;
-      for (var c = 0; c < 4; c++) {
-        var ch = chans[c];
-        var s = 0;
-        if (ch.playing && ch.data) {
-          s = ch.data[ch.pos | 0] * ch.volume * 0.015625;
-          ch.pos += ch.inc;
+      var sumL = 0, sumR = 0;
 
-          var end = ch.looped ? (ch.loopStart + ch.loopLen)
-                              : (ch.loopLen > 1 ? ch.loopStart + ch.loopLen : ch.len);
-          if (ch.pos >= end) {
-            if (ch.loopLen > 1) {
-              ch.pos = ch.loopStart + (ch.pos - end) % ch.loopLen;
-              ch.looped = true;
-            } else {
-              ch.playing = false;
-              s = 0;
+      for (var sub = 0; sub < OS; sub++) {
+        var l = 0, r = 0;
+        for (var c = 0; c < 4; c++) {
+          var ch = chans[c];
+          var s = 0;
+          if (ch.playing && ch.data) {
+            var idx = ch.pos | 0;
+            if (idx >= 0 && idx < ch.len) {
+              var vol = ch.volume + ch.treOffset;
+              if (vol < 0) vol = 0; else if (vol > 64) vol = 64;
+              s = ch.data[idx] * vol * 0.015625;
+            }
+            if (ch.jamRemain > 0) {
+              ch.jamRemain--;
+              if (ch.jamRemain === 0) ch.jamFade = fadeLen;
+            }
+            if (ch.jamFade >= 0) {
+              s *= ch.jamFade / fadeLen;
+              ch.jamFade--;
+              if (ch.jamFade < 0) { ch.playing = false; s = 0; }
+            }
+
+            ch.pos += ch.inc;
+            var end = ch.looped ? (ch.loopStart + ch.loopLen)
+                                : (ch.loopLen > 1 ? ch.loopStart + ch.loopLen : ch.len);
+            if (ch.pos >= end) {
+              if (ch.loopLen > 1) {
+                ch.pos = ch.loopStart + (ch.pos - end) % ch.loopLen;
+                ch.looped = true;
+              } else {
+                ch.playing = false;
+                s = 0;
+              }
             }
           }
+          if (ch.muted) s = 0;
+          var a = s < 0 ? -s : s;
+          if (a > ch.vu) ch.vu = a;
+          // Maskinvaren er hardkoblet: kanal 0 og 3 til venstre, 1 og 2 til høyre.
+          if (c === 0 || c === 3) l += s; else r += s;
         }
-        if (ch.muted) s = 0;
-        var a = s < 0 ? -s : s;
-        if (a > ch.vu) ch.vu = a;
-        // Maskinvaren er hardkoblet: kanal 0 og 3 til venstre, 1 og 2 til høyre.
-        if (c === 0 || c === 3) l += s; else r += s;
+
+        var ovL = (l * sepL + r * sepR) * gain;
+        var ovR = (r * sepL + l * sepR) * gain;
+
+        // Fast RC-lavpass (A500: 4420 Hz, A1200: 28867 Hz)
+        fixedLP.zL += fixedLP.a * (ovL - fixedLP.zL);
+        fixedLP.zR += fixedLP.a * (ovR - fixedLP.zR);
+        ovL = fixedLP.zL; ovR = fixedLP.zR;
+
+        // LED-filter (2-polet Butterworth på 3275 Hz).
+        // Kjøres alltid i bakgrunnen så av/på-bytte er helt klikkfritt.
+        var yL = ledA.b0 * ovL + ledA.b1 * ledA.x1L + ledA.b2 * ledA.x2L - ledA.a1 * ledA.y1L - ledA.a2 * ledA.y2L;
+        ledA.x2L = ledA.x1L; ledA.x1L = ovL; ledA.y2L = ledA.y1L; ledA.y1L = yL;
+        var yR = ledA.b0 * ovR + ledA.b1 * ledA.x1R + ledA.b2 * ledA.x2R - ledA.a1 * ledA.y1R - ledA.a2 * ledA.y2R;
+        ledA.x2R = ledA.x1R; ledA.x1R = ovR; ledA.y2R = ledA.y1R; ledA.y1R = yR;
+        if (ledOn) { ovL = yL; ovR = yR; }
+
+        sumL += ovL;
+        sumR += ovR;
       }
 
-      var outLv = (l * sepL + r * sepR) * gain;
-      var outRv = (r * sepL + l * sepR) * gain;
+      var outLv = sumL * 0.5;
+      var outRv = sumR * 0.5;
 
-      // Fast RC-lavpass
-      fixedLP.zL += fixedLP.a * (outLv - fixedLP.zL);
-      fixedLP.zR += fixedLP.a * (outRv - fixedLP.zR);
-      outLv = fixedLP.zL; outRv = fixedLP.zR;
-
-      // LED-filter (2-polet Butterworth)
-      if (ledOn) {
-        var yL = ledA.b0 * outLv + ledA.b1 * ledA.x1L + ledA.b2 * ledA.x2L - ledA.a1 * ledA.y1L - ledA.a2 * ledA.y2L;
-        ledA.x2L = ledA.x1L; ledA.x1L = outLv; ledA.y2L = ledA.y1L; ledA.y1L = yL;
-        var yR = ledA.b0 * outRv + ledA.b1 * ledA.x1R + ledA.b2 * ledA.x2R - ledA.a1 * ledA.y1R - ledA.a2 * ledA.y2R;
-        ledA.x2R = ledA.x1R; ledA.x1R = outRv; ledA.y2R = ledA.y1R; ledA.y1R = yR;
-        outLv = yL; outRv = yR;
-      }
-
-      // DC-sperre
+      // DC-sperre (analog utgangskondensator)
       var hL = outLv - dc.xL + dc.a * dc.yL;
       dc.xL = outLv; dc.yL = hL;
       var hR = outRv - dc.xR + dc.a * dc.yR;
       dc.xR = outRv; dc.yR = hR;
-      outLv = hL; outRv = hR;
-
-      if (outLv > 1) outLv = 1; else if (outLv < -1) outLv = -1;
-      if (outRv > 1) outRv = 1; else if (outRv < -1) outRv = -1;
+      outLv = softLimit(hL);
+      outRv = softLimit(hR);
 
       outL[i] = outLv;
       outR[i] = outRv;
+
+      // Fyll oscilloskop-bufferet (nedskalert 4x så ca. 6 ms vises per ramme)
+      if ((scopeSkip++ & 3) === 0) {
+        scopeBuf[scopePos] = (outLv + outRv) * 0.5;
+        scopePos = (scopePos + 1) & 63;
+      }
     }
   }
 
@@ -493,9 +611,10 @@ function createPaula(sampleRate) {
   function reset() {
     for (var c = 0; c < 4; c++) {
       var ch = chans[c];
-      ch.playing = false; ch.volume = 0; ch.pos = 0; ch.looped = false;
+      ch.playing = false; ch.volume = 0; ch.treOffset = 0; ch.pos = 0; ch.looped = false;
       ch.vibPos = 0; ch.trePos = 0; ch.loopCount = 0; ch.portaTarget = 0;
       ch.fx = 0; ch.param = 0; ch.delayTicks = -1;
+      ch.jamRemain = -1; ch.jamFade = -1;
     }
     st.tick = 0; st.tickAcc = 0; st.patDelay = 0;
     st.jumpOrder = -1; st.jumpRow = -1; st.ended = false;
@@ -527,23 +646,40 @@ function createPaula(sampleRate) {
       reset();
       st.patternOnly = pat;
       st.row = row || 0;
+      st.speed = song.speed || 6;
+      st.bpm = song.bpm || 125;
       st.loopSong = true;
+      recalcTick();
       st.playing = true;
     },
     stop: function () { st.playing = false; reset(); },
-    jam: function (chn, note, inst) {
+    jam: function (chn, note, inst, durationMs) {
       var ch = chans[chn & 3];
-      applyInstrument(ch, inst);
+      applyInstrument(ch, inst, false);
+      ch.treOffset = 0;
       ch.note = note;
       ch.period = periodForNote(note, ch.finetune);
       updateInc(ch, ch.period);
       startSample(ch, 0);
+      if (durationMs && durationMs > 0 && ch.loopLen > 1) {
+        ch.jamRemain = Math.max(1, Math.round(durationMs * osRate / 1000));
+      }
+    },
+    jamStop: function (chn) {
+      var ch = chans[chn & 3];
+      if (ch.playing && ch.jamFade < 0) {
+        ch.jamRemain = -1;
+        ch.jamFade = fadeLen;
+      }
     },
     setMaster: function (v) { master = v; },
     setSeparation: function (v) { separation = v; },
     setLed: function (on) { ledOn = !!on; },
-    setModel: function (model) {
-      fixedLP = makeOnePole(model === "a1200" ? FIXED_LP_A1200 : FIXED_LP_A500, sampleRate);
+    setModel: function (m) {
+      model = m === "a1200" ? "a1200" : "a500";
+      var zL = fixedLP.zL, zR = fixedLP.zR;
+      fixedLP = makeOnePole(model === "a1200" ? FIXED_LP_A1200 : FIXED_LP_A500, osRate);
+      fixedLP.zL = zL; fixedLP.zR = zR;
     },
     setMute: function (chn, on) { chans[chn & 3].muted = !!on; },
     setSpeed: function (speed, bpm) {
@@ -554,14 +690,17 @@ function createPaula(sampleRate) {
     getInfo: function () {
       var vu = [];
       for (var c = 0; c < 4; c++) { vu.push(chans[c].vu / 128); chans[c].vu = 0; }
+      var scope = new Array(SCOPE_LEN);
+      for (var s = 0; s < SCOPE_LEN; s++) scope[s] = scopeBuf[(scopePos + s) & 63];
       return {
         playing: st.playing, ended: st.ended,
         order: st.order, row: st.row, pattern: st.patternOnly >= 0 ? st.patternOnly : (song ? song.orders[st.order] : 0),
-        speed: st.speed, bpm: st.bpm, led: ledOn, vu: vu
+        speed: st.speed, bpm: st.bpm, led: ledOn, model: model, vu: vu, scope: scope
       };
     },
     isEnded: function () { return st.ended; },
     PERIODS: PERIODS,
+    FT_PERIODS: FT_PERIODS,
     periodForNote: periodForNote,
     PAL_CLOCK: PAL_CLOCK
   };

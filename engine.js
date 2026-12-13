@@ -68,6 +68,7 @@
   var fallback = null;     // ScriptProcessor-variant om AudioWorklet mangler
   var fallbackPaula = null;
   var started = false;
+  var initPromise = null;
   var pending = [];
 
   var engine = {
@@ -76,6 +77,7 @@
 
     // Må kalles fra en brukerhandling (klikk/tast) — nettlesere krever det.
     init: function () {
+      if (initPromise) return initPromise;
       if (ctx) return ctx.resume();
       var AC = window.AudioContext || window.webkitAudioContext;
       ctx = new AC();
@@ -84,7 +86,8 @@
 
       if (!ctx.audioWorklet) {
         initFallback();
-        return ctx.resume();
+        initPromise = ctx.resume();
+        return initPromise;
       }
 
       // Modulen lastes fra en data-URL. Chrome nekter å laste worklet-moduler
@@ -93,7 +96,7 @@
       var dataUrl = "data:application/javascript," + encodeURIComponent(src);
       var blobUrl = null;
 
-      return ctx.audioWorklet.addModule(dataUrl).catch(function () {
+      initPromise = ctx.audioWorklet.addModule(dataUrl).catch(function () {
         blobUrl = URL.createObjectURL(new Blob([src], { type: "application/javascript" }));
         return ctx.audioWorklet.addModule(blobUrl);
       }).then(function () {
@@ -114,6 +117,7 @@
         initFallback();
         return ctx.resume();
       });
+      return initPromise;
     },
 
     // Sender en kommando videre til Paula-kjernen.

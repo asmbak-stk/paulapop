@@ -294,6 +294,94 @@ console.log("\nEffekter");
   const m4 = magnitudeAt(arp.L.subarray(900, 1900), base * Math.pow(2, 4 / 12), SR);
   check("0xy arpeggio bytter tonehøyde innenfor raden", m0 > 1e-4 && m4 > 1e-4,
     "m0=" + m0.toFixed(5) + " m4=" + m4.toFixed(5));
+
+  // Tremolo (7xy) skal faktisk modulere volumet (tidligere var den en no-op).
+  {
+    const rows = 8;
+    const data = new Int16Array(rows * 4 * 4);
+    for (let i = 0; i < rows * 4 * 4; i += 4) data[i] = -1;
+    data[0] = 12; data[1] = 1; data[2] = 7; data[3] = 0x6F;
+    for (let r = 1; r < rows; r++) { data[(r * 4) * 4 + 2] = 7; data[(r * 4) * 4 + 3] = 0x6F; }
+    const p = createPaula(SR);
+    p.setSample(1, sineWave(64), 0, 64, 32, 0);
+    p.setSong({ bpm: 125, speed: 6, orders: [0], patterns: [{ rows, data }] });
+    p.play(0, 0, false);
+    const out = render(p, 0.6, SR);
+    let minR = 1, maxR = 0;
+    for (let k = 2; k < 10; k++) {
+      const r = rms(out.L.subarray(k * 2000, (k + 1) * 2000));
+      if (r < minR) minR = r;
+      if (r > maxR) maxR = r;
+    }
+    check("7xy tremolo modulerer volumet", maxR > minR * 1.4,
+      "min=" + minR.toFixed(4) + " max=" + maxR.toFixed(4));
+  }
+
+  // EC0 kutter noten allerede på tick 0.
+  const cut0 = runRow(14, 0xC0, 0.15);
+  check("EC0 kutter noten på tick 0", rms(cut0.L, 500) < 1e-4,
+    "rms=" + rms(cut0.L, 500).toFixed(6));
+
+  // 9xx sample-offset skal virke allerede første gang den brukes.
+  {
+    const wave = new Int8Array(1024);
+    for (let i = 512; i < 1024; i++) wave[i] = Math.round(Math.sin(2 * Math.PI * i / 32) * 127);
+    const data = new Int16Array(4 * 4 * 4);
+    for (let i = 0; i < data.length; i += 4) data[i] = -1;
+    data[0] = 12; data[1] = 1; data[2] = 9; data[3] = 2; // 2 * 256 = 512 -> rett inn i lyden
+    const p = createPaula(SR);
+    p.setSample(1, wave, 0, 0, 64, 0);
+    p.setSong({ bpm: 125, speed: 6, orders: [0], patterns: [{ rows: 4, data }] });
+    p.play(0, 0, false);
+    const out = render(p, 0.04, SR);
+    check("9xx sample-offset gjelder allerede på første slag", rms(out.L, 200) > 0.01,
+      "rms=" + rms(out.L, 200).toFixed(4));
+  }
+
+  // Instrumentnummer uten note på kortere sample skal ikke gi NaN.
+  {
+    const longS = new Int8Array(4000);
+    for (let i = 0; i < 4000; i++) longS[i] = Math.round(Math.sin(2 * Math.PI * i / 64) * 127);
+    const shortS = sineWave(64);
+    const data = new Int16Array(4 * 4 * 4);
+    for (let i = 0; i < data.length; i += 4) data[i] = -1;
+    data[0] = 12; data[1] = 1; // rad 0: lang sample
+    data[16 + 1] = 2;          // rad 1: kun instrument 2 (kort), ingen note
+    const p = createPaula(SR);
+    p.setSample(1, longS, 0, 0, 64, 0);
+    p.setSample(2, shortS, 0, 64, 32, 0);
+    p.setSong({ bpm: 125, speed: 6, orders: [0], patterns: [{ rows: 4, data }] });
+    p.play(0, 0, false);
+    const out = render(p, 0.4, SR);
+    let ok = true;
+    for (let i = 0; i < out.L.length; i++) if (!Number.isFinite(out.L[i])) { ok = false; break; }
+    check("instrumentnummer uten note gir aldri NaN", ok);
+  }
+
+  // jam med durationMs stopper loopet instrument automatisk.
+  {
+    const p = createPaula(SR);
+    p.setSample(1, sineWave(64), 0, 64, 64, 0);
+    p.jam(0, 12, 1, 100);
+    const out = render(p, 0.3, SR);
+    check("jam med varighet slipper loopede instrumenter pent",
+      rms(out.L.subarray(500, 3000)) > 0.02 && rms(out.L.subarray(9000)) < 1e-4,
+      "start=" + rms(out.L.subarray(500, 3000)).toFixed(4) + " slutt=" + rms(out.L.subarray(9000)).toFixed(6));
+  }
+
+  // A1200-modellen slipper gjennom mer diskant enn A500.
+  {
+    function hiLevel(model) {
+      const p = createPaula(SR);
+      p.setModel(model);
+      p.setSample(1, sineWave(4), 0, 4, 64, 0);
+      p.jam(0, 35, 1);
+      return rms(render(p, 0.15, SR).L, 2000);
+    }
+    const a500 = hiLevel("a500"), a1200 = hiLevel("a1200");
+    check("A1200 har lysere diskant enn A500", a1200 > a500 * 1.3,
+      "A500=" + a500.toFixed(4) + " A1200=" + a1200.toFixed(4));
+  }
 }
 
 // --- 7. Instrumentgeneratorer ---------------------------------------------

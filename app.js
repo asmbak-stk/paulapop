@@ -24,10 +24,22 @@
     scaleLock: false,
     editMode: true,
     playing: false,
+    playingWhat: null,
     audioReady: false,
+    muted: [false, false, false, false],
+    solo: [false, false, false, false],
+    _lastJamCh: 0,
 
     // Innstillinger som ikke hører til sangen, men til brukeren: huskes mellom økter.
-    prefs: { led: false, separation: 75, master: 75, octave: 1, step: 1, notepad: false },
+    prefs: {
+      led: false,
+      model: "a500",
+      separation: 75,
+      master: 75,
+      octave: 1,
+      step: 1,
+      notepad: false
+    },
 
     // --- hendelser ----------------------------------------------------
     on: function (evt, fn) { (listeners[evt] = listeners[evt] || []).push(fn); },
@@ -58,10 +70,63 @@
       return window.PaulaEngine.init().then(function () {
         self.audioReady = true;
         self.syncAll();
+        window.PaulaEngine.send("setModel", [self.prefs.model || "a500"]);
         window.PaulaEngine.send("setLed", [!!self.prefs.led]);
         window.PaulaEngine.send("setSeparation", [self.prefs.separation / 100]);
         window.PaulaEngine.send("setMaster", [self.prefs.master / 100]);
+        self.syncMutes();
+        var startup = document.getElementById("startup");
+        if (startup && !startup.hidden) startup.hidden = true;
+        self.emit("audioReady");
       });
+    },
+
+    // Starter lyd sømløst ved første brukerhandling om den ikke allerede er i gang.
+    ensureAudio: function () {
+      if (this.audioReady) return Promise.resolve();
+      return this.startAudio();
+    },
+
+    // --- kanal-demp og solo -------------------------------------------
+    isChannelMuted: function (ch) {
+      var anySolo = this.solo[0] || this.solo[1] || this.solo[2] || this.solo[3];
+      if (anySolo) return !this.solo[ch];
+      return !!this.muted[ch];
+    },
+
+    toggleMute: function (ch) {
+      this.muted[ch] = !this.muted[ch];
+      if (this.muted[ch] && this.solo[ch]) this.solo[ch] = false;
+      this.syncMutes();
+      this.emit("channels");
+    },
+
+    toggleSolo: function (ch) {
+      this.solo[ch] = !this.solo[ch];
+      if (this.solo[ch]) this.muted[ch] = false;
+      this.syncMutes();
+      this.emit("channels");
+    },
+
+    syncMutes: function () {
+      if (!this.audioReady) return;
+      for (var c = 0; c < 4; c++) {
+        window.PaulaEngine.send("setMute", [c, this.isChannelMuted(c)]);
+      }
+    },
+
+    setModel: function (model) {
+      this.prefs.model = model === "a1200" ? "a1200" : "a500";
+      this.savePrefs();
+      if (this.audioReady) window.PaulaEngine.send("setModel", [this.prefs.model]);
+      this.emit("audioOpts");
+    },
+
+    setLed: function (on) {
+      this.prefs.led = !!on;
+      this.savePrefs();
+      if (this.audioReady) window.PaulaEngine.send("setLed", [this.prefs.led]);
+      this.emit("audioOpts");
     },
 
     // --- sang ---------------------------------------------------------
@@ -76,6 +141,7 @@
       this.redoStack = [];
       this.renderInstruments();
       this.emit("song");
+      this.emit("orders");
       this.emit("pattern");
       this.emit("instruments");
       this.emit("undo");
@@ -95,6 +161,7 @@
         }
       });
       if (this.audioReady) {
+        window.PaulaEngine.send("clearSamples", []);
         this.instruments.forEach(function (inst, i) {
           window.PaulaEngine.sendSample(i + 1, inst);
         });
@@ -115,13 +182,15 @@
     },
 
     syncAll: function () {
+      window.PaulaEngine.send("clearSamples", []);
       this.instruments.forEach(function (inst, i) { window.PaulaEngine.sendSample(i + 1, inst); });
       this.syncSong();
     },
 
     // Kalles etter enhver endring i mønsteret.
-    changed: function () {
+    changed: function (ordersChanged) {
       this.syncSong();
+      if (ordersChanged) this.emit("orders");
       this.emit("pattern");
       this.save();
     },
@@ -152,7 +221,6 @@
       to.push({ pat: s.pat, data: new Int16Array(pat.data), label: s.label });
       pat.data.set(s.data);
       if (this.curPattern !== s.pat) {
-        // Vis mønsteret som ble endret, ellers ser man ikke hva som skjedde.
         var idx = -1;
         for (var i = 0; i < this.song.orders.length; i++) {
           if (this.song.orders[i].pat === s.pat) { idx = i; break; }
@@ -160,7 +228,7 @@
         if (idx >= 0) this.selectedOrder = idx;
         this.curPattern = s.pat;
       }
-      this.changed();
+      this.changed(true);
       this.emit("rebuild");
       this.emit("undo");
       this.status(verb + (s.label ? ": " + s.label : ""));
@@ -168,21 +236,29 @@
 
     // --- transport ----------------------------------------------------
     play: function () {
-      if (!this.audioReady) { this.status("Trykk «Start lyden» først.", true); return; }
-      this.syncSong();
-      window.PaulaEngine.send("play", [this.selectedOrder, 0, true]);
-      this.playing = true;
-      this.playingWhat = "song";
-      this.emit("transport");
+      var self = this;
+      this.ensureAudio().then(function () {
+        self.syncSong();
+        window.PaulaEngine.send("play", [self.selectedOrder, 0, true]);
+        self.playing = true;
+        self.playingWhat = "song";
+        self.emit("transport");
+      }).catch(function (err) {
+        self.status("Lyden kunne ikke startes: " + (err && err.message ? err.message : err), true);
+      });
     },
 
     playPattern: function () {
-      if (!this.audioReady) { this.status("Trykk «Start lyden» først.", true); return; }
-      this.syncSong();
-      window.PaulaEngine.send("playPattern", [this.curPattern, 0]);
-      this.playing = true;
-      this.playingWhat = "pattern";
-      this.emit("transport");
+      var self = this;
+      this.ensureAudio().then(function () {
+        self.syncSong();
+        window.PaulaEngine.send("playPattern", [self.curPattern, 0]);
+        self.playing = true;
+        self.playingWhat = "pattern";
+        self.emit("transport");
+      }).catch(function (err) {
+        self.status("Lyden kunne ikke startes: " + (err && err.message ? err.message : err), true);
+      });
     },
 
     stop: function () {
@@ -196,12 +272,27 @@
       if (this.playing) this.stop(); else this.play();
     },
 
-    // Spiller en enkelt tone — brukes av tastaturet og instrumenteditoren.
-    // Bruker kanal 4 når sangen går, ellers kanal 1, så jamming ikke stjeler
-    // en kanal som spiller noe viktig.
-    jam: function (note, instIdx) {
-      if (!this.audioReady) return;
-      window.PaulaEngine.send("jam", [this.playing ? 3 : 0, note, instIdx + 1]);
+    // Spiller en enkelt tone — brukes av tastaturet, pianoet og instrumenteditoren.
+    // opts.hold: true = holdes til jamStop() kalles. Ellers slippes loopede
+    // instrumenter pent etter durationMs (standard 450 ms) så de ikke henger igjen.
+    jam: function (note, instIdx, opts) {
+      var self = this;
+      opts = opts || {};
+      var idx = instIdx === undefined ? this.selectedInst : instIdx;
+      if (idx < 0 || idx >= this.instruments.length) return;
+      var ch = this.playing ? 3 : 0;
+      this._lastJamCh = ch;
+      var dur = opts.hold ? 0 : (opts.durationMs === undefined ? 450 : opts.durationMs);
+      this.ensureAudio().then(function () {
+        window.PaulaEngine.send("jam", [ch, note, idx + 1, dur]);
+        self.emit("jam", { note: note, instIdx: idx, active: true });
+      }).catch(function () { /* ignorer om nettleser blokkerer før gest */ });
+    },
+
+    jamStop: function () {
+      if (!this.audioReady || this.playing) return;
+      window.PaulaEngine.send("jamStop", [this._lastJamCh]);
+      this.emit("jam", { active: false });
     },
 
     // --- tilbakemelding -----------------------------------------------
@@ -213,7 +304,54 @@
       el.classList.toggle("err", !!isError);
       el.classList.add("show");
       clearTimeout(this._statusTimer);
-      this._statusTimer = setTimeout(function () { el.classList.remove("show"); }, isError ? 6000 : 3000);
+      this._statusTimer = setTimeout(function () { el.classList.remove("show"); }, isError ? 6000 : 3200);
+    },
+
+    // Tilgjengelig bekreftelsesdialog (erstatter nettleserens native confirm()).
+    confirm: function (opts) {
+      var dlg = document.getElementById("confirm-modal");
+      if (!dlg) return Promise.resolve(window.confirm(opts.message || ""));
+      var prevFocus = document.activeElement;
+      document.getElementById("confirm-title").textContent = opts.title || "Bekreft";
+      document.getElementById("confirm-body").textContent = opts.message || "";
+      var okBtn = document.getElementById("confirm-ok");
+      var cancelBtn = document.getElementById("confirm-cancel");
+      var extraBtn = document.getElementById("confirm-extra");
+      okBtn.textContent = opts.okText || "Bekreft";
+      cancelBtn.textContent = opts.cancelText || "Avbryt";
+      if (opts.extraText && opts.onExtra) {
+        extraBtn.textContent = opts.extraText;
+        extraBtn.hidden = false;
+      } else {
+        extraBtn.hidden = true;
+      }
+      dlg.hidden = false;
+      cancelBtn.focus();
+
+      return new Promise(function (resolve) {
+        function close(result) {
+          dlg.hidden = true;
+          okBtn.removeEventListener("click", onOk);
+          cancelBtn.removeEventListener("click", onCancel);
+          extraBtn.removeEventListener("click", onExtra);
+          dlg.removeEventListener("click", onBackdrop);
+          document.removeEventListener("keydown", onKey, true);
+          if (prevFocus && prevFocus.focus) prevFocus.focus();
+          resolve(result);
+        }
+        function onOk() { close(true); }
+        function onCancel() { close(false); }
+        function onExtra() { if (opts.onExtra) opts.onExtra(); }
+        function onBackdrop(e) { if (e.target === dlg) close(false); }
+        function onKey(e) {
+          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(false); }
+        }
+        okBtn.addEventListener("click", onOk);
+        cancelBtn.addEventListener("click", onCancel);
+        extraBtn.addEventListener("click", onExtra);
+        dlg.addEventListener("click", onBackdrop);
+        document.addEventListener("keydown", onKey, true);
+      });
     },
 
     // --- lagring ------------------------------------------------------
@@ -221,8 +359,10 @@
       var self = this;
       clearTimeout(this._saveTimer);
       this._saveTimer = setTimeout(function () {
-        try { localStorage.setItem(STORAGE_KEY, S.serialize(self.song)); }
-        catch (e) { /* full lagring eller privat modus — ikke kritisk */ }
+        try {
+          localStorage.setItem(STORAGE_KEY, S.serialize(self.song));
+          self.emit("saved");
+        } catch (e) { /* full lagring eller privat modus — ikke kritisk */ }
       }, 400);
     },
 
@@ -255,26 +395,44 @@
         App.playingWhat = null;
         App.emit("transport");
       }
+      // Synk LED-knappen dersom en E0x-effekt i sangen slo filteret av/på.
+      if (info.playing && !!info.led !== !!App.prefs.led) {
+        App.prefs.led = !!info.led;
+        App.emit("audioOpts");
+      }
       App.emit("pos", info);
     };
 
     var startBtn = document.getElementById("start-ok");
+    var startPlayBtn = document.getElementById("start-play");
     var startup = document.getElementById("startup");
-    startBtn.addEventListener("click", function () {
+
+    function bootFromModal(autoPlay) {
       startBtn.disabled = true;
+      if (startPlayBtn) startPlayBtn.disabled = true;
       startBtn.textContent = "Starter …";
       App.startAudio().then(function () {
         startup.hidden = true;
-        document.getElementById("grid").focus();
-        App.status("Lyden er klar. Mellomrom spiller sangen.");
+        var g = document.getElementById("grid");
+        if (g) g.focus({ preventScroll: true });
+        if (autoPlay) {
+          App.play();
+          App.status("Spiller «" + App.song.title + "». Trykk mellomrom for å stoppe.");
+        } else {
+          App.status("Lyden er klar. Trykk mellomrom for å spille sangen.");
+        }
       }).catch(function (err) {
         startBtn.disabled = false;
+        if (startPlayBtn) startPlayBtn.disabled = false;
         startBtn.textContent = "Prøv igjen";
         var e = document.getElementById("start-err");
         e.textContent = "Lyden kunne ikke startes: " + (err && err.message ? err.message : err);
         e.hidden = false;
       });
-    });
+    }
+
+    startBtn.addEventListener("click", function () { bootFromModal(false); });
+    if (startPlayBtn) startPlayBtn.addEventListener("click", function () { bootFromModal(true); });
     startBtn.focus();
   });
 })();
